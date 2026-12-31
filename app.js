@@ -8,8 +8,8 @@ Object.assign(T.ar,{stat:'الإحصائيات',sum:'ملخص الجلسة',errs
 Object.assign(T.en,{stat:'Stats',sum:'Session summary',errs:'Mistakes',okn:'Correct recitations',sess:'Sessions',clean:'Sessions with no mistakes',none0:'No mistakes, well done',close:'Close',ay:'Ayah',word:'word',alert:'Sound on mistake',nodata:'No sessions yet'});
 Object.assign(T.ar,{reciter:'القارئ',memo:'حفظتها (أضف للمراجعة)',unmemo:'إزالة من المراجعة',wait:'جارٍ التحميل…',off:'تعذر التحميل. تحتاج إلى إنترنت.',find2:'ابحث عن سورة أو كلمات من آية',size:'حجم خط الآيات',tip:'اضغط رقم الآية للتفسير والمعاني والحفظ'});
 Object.assign(T.en,{reciter:'Reciter',memo:'Memorised (add to review)',unmemo:'Remove from review',wait:'Loading…',off:'Could not load. Internet is needed.',find2:'Search a surah or Arabic words from an ayah',size:'Ayah text size',tip:'Tap an ayah number for tafsir, word meanings and memorising'});
-Object.assign(T.ar,{prev:'الآية السابقة',next:'الآية التالية',tafsir:'تفسير الآية',nomean:'هذه الكلمة ليس لها شرح خاص في كتاب السراج (يشرح الكلمات الغريبة فقط). افتح تفسير الآية.',others:'كلمات مشروحة في هذه الآية:',tip:'اضغط أي كلمة لمعناها، واضغط رقم الآية للتفسير والحفظ'});
-Object.assign(T.en,{prev:'Previous ayah',next:'Next ayah',tafsir:'Ayah tafsir',nomean:'Al-Siraj has no entry for this word (it explains uncommon words only). Open the ayah tafsir.',others:'Words explained in this ayah (Arabic):',tip:'Tap a word for its meaning, or an ayah number for tafsir and memorising'});
+Object.assign(T.ar,{prev:'الآية السابقة',next:'الآية التالية',tafsir:'تفسير الآية',nomean:'هذه الكلمة ليس لها شرح خاص في كتاب السراج (يشرح الكلمات الغريبة فقط). افتح تفسير الآية.',others:'كلمات مشروحة في هذه الآية:',tip:'اضغط مطولاً على كلمة لمعناها، واضغط رقم الآية للتفسير والحفظ',fixtip:'إن كانت قراءتك صحيحة فاضغط الكلمة لإلغاء الخطأ'});
+Object.assign(T.en,{prev:'Previous ayah',next:'Next ayah',tafsir:'Ayah tafsir',nomean:'Al-Siraj has no entry for this word (it explains uncommon words only). Open the ayah tafsir.',others:'Words explained in this ayah (Arabic):',tip:'Long-press a word for its meaning; tap an ayah number for tafsir and memorising',fixtip:'If you read it correctly, tap the word to remove the mistake'});
 const t=k=>T[D.lang][k];
 const REC=[['Alafasy_128kbps','العفاسي'],['Husary_128kbps','الحصري'],['Minshawy_Murattal_128kbps','المنشاوي'],['Abdul_Basit_Murattal_192kbps','عبد الباسط'],['Abdurrahmaan_As-Sudais_192kbps','السديس'],['Saood_ash-Shuraym_128kbps','الشريم'],['MaherAlMuaiqly128kbps','ماهر المعيقلي'],['Ghamadi_40kbps','الغامدي'],['Yasser_Ad-Dussary_128kbps','ياسر الدوسري']];
 const SRC=[['arabic_moyassar','التفسير الميسر'],['arabic_mokhtasar','المختصر في التفسير'],['arabic_seraj','معاني الكلمات (السراج)'],['arabic_yaseer','بيان معاني القرآن'],['arabic_nafahat','النفحات المكية']];
@@ -20,36 +20,43 @@ function size(v){fs=Math.min(60,Math.max(18,v));document.documentElement.style.s
 size(fs);
 function save(){localStorage.setItem('pos',JSON.stringify({tab,cur,from,to,y:scrollY}))}
 addEventListener('scroll',()=>{clearTimeout(save.x);save.x=setTimeout(save,300)});addEventListener('pagehide',save);
-let pd=0;const dist=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
-addEventListener('touchmove',e=>{if(e.touches.length!==2)return;const d=dist(e);if(pd&&Math.abs(d-pd)>14){size(fs+(d>pd?2:-2));pd=d}else pd||=d},{passive:true});
+let pd=0,pf=0;const dist=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+addEventListener('touchstart',e=>{if(e.touches.length===2){pd=dist(e);pf=fs}},{passive:true});
+addEventListener('touchmove',e=>{if(e.touches.length===2&&pd)size(Math.round(pf*dist(e)/pd))},{passive:true});
 addEventListener('touchend',()=>pd=0);
 function go(k){const[x,a]=k.split(':').map(Number);stopAll();$('#ov')?.remove();tab='home';cur=x;from=a-a%10;to=Math.min(from+9,Q[x][1].length-1);render();$(`[data-a="${a}"]`).scrollIntoView({block:'center'})}
 function sheet(a){$('#ov')?.remove();if(a<from||a>to){stopAll();$('#ov')?.remove();from=a-a%10;to=Math.min(from+9,Q[cur][1].length-1);render()}const k=cur+':'+a,d=document.createElement('div');d.id='ov';d.dataset.k=k;
- d.innerHTML=`<div><div class="row"><button id="close">${t('close')}</button><button id="memo" data-k="${k}">${t(D.ayat[k]?'unmemo':'memo')}</button></div><div class="row"><button data-n="${a-1}" ${a?'':'disabled'}>${t('prev')}</button><button data-n="${a+1}" ${a<Q[cur][1].length-1?'':'disabled'}>${t('next')}</button></div><div class="row"><button data-z="-3">A−</button><button data-z="3">A+</button></div><h1>${Q[cur][0]}، ${t('ay')} ${a+1}</h1><div class="q">${fix(Q[cur][1][a])}</div><select id="src">${opts(SRC,D.src)}</select><p id="tf" dir="rtl"></p></div>`;document.body.append(d);tafsir()}
+ d.innerHTML=`<div><div class="row"><button id="close">${t('close')}</button><button id="memo" data-k="${k}">${t(D.ayat[k]?'unmemo':'memo')}</button></div><div class="row"><button data-n="${a-1}" ${a?'':'disabled'}>${t('prev')}</button><button data-n="${a+1}" ${a<Q[cur][1].length-1?'':'disabled'}>${t('next')}</button></div><h1>${Q[cur][0]}، ${t('ay')} ${a+1}</h1><div class="q">${fix(Q[cur][1][a])}</div><select id="src">${opts(SRC,D.src)}</select><p id="tf" dir="rtl"></p></div>`;document.body.append(d);tafsir()}
 async function tafsir(){const o=$('#ov'),el=$('#tf'),src=$('#src').value,[x,a]=o.dataset.k.split(':').map(Number);el.textContent=t('wait');
  try{const r=await fetch(`https://quranenc.com/api/v1/translation/aya/${src}/${x+1}/${a+1}`);if(!r.ok)throw 0;const v=(await r.json()).result.translation;if($('#src')?.value===src&&o.isConnected)el.textContent=v}catch{el.textContent=t('off')}}
-async function meaning(el){const[a,j]=el.dataset.p.split(':').map(Number),w=el.textContent;$('#ov')?.remove();
- const d=document.createElement('div');d.id='ov';d.innerHTML=`<div><div class="row"><button id="close">${t('close')}</button><button data-n="${a}">${t('tafsir')}</button></div><div class="row"><button data-z="-3">A−</button><button data-z="3">A+</button></div><div class="q">${w}</div><p id="wm" dir="rtl">${t('wait')}</p></div>`;document.body.append(d);const out=d.querySelector('#wm');
+async function meaning(el){const[a,j]=el.dataset.p.split(':').map(Number),w=el.textContent;$('#pop')?.remove();
+ const d=document.createElement('div');d.id='pop';d.innerHTML=`<div class="row"><button data-n="${a}">${t('tafsir')}</button><button id="px">${t('close')}</button></div><div class="q">${w}</div><p id="wm" dir="rtl">${t('wait')}</p>`;document.body.append(d);
+ const out=d.querySelector('#wm'),r0=el.getBoundingClientRect(),place=()=>{const h=d.offsetHeight,below=r0.bottom+8;d.style.top=Math.max(50,below+h<innerHeight-130?below:r0.top-h-8)+'px'};place();
  try{const r=await fetch(`https://quranenc.com/api/v1/translation/aya/arabic_seraj/${cur+1}/${a+1}`);if(!r.ok)throw 0;
   const lines=((await r.json()).result.translation||'').split('\n').filter(x=>x.trim()),key=sk(w),same=(x,y)=>x===y||x.length>2&&y.length>2&&(x.endsWith(y)||y.endsWith(x));
   const found=lines.filter(l=>l.includes(':')&&l.split(':')[0].split(/\s+/).map(sk).some(h=>h&&same(h,key)));
-  out.textContent=found.length?found.join('\n'):t('nomean')+(lines.length?'\n\n'+t('others')+'\n'+lines.join('\n'):'')}catch{out.textContent=t('off')}}
+  out.textContent=found.length?found.join('\n'):t('nomean')+(lines.length?'\n\n'+t('others')+'\n'+lines.join('\n'):'')}catch{out.textContent=t('off')}place()}
 const plain=x=>x.split(/\s+/).map(norm).filter(Boolean).join(' ').replace(/وه(?= |$)/g,'ه');
 function search(q){const v=plain(q);if(v.length<3)return'';idx||=Q.flatMap((s,i)=>s[1].map((x,a)=>[i,a,plain(x)]));
  return idx.filter(r=>r[2].includes(v)).slice(0,50).map(([i,a])=>`<button class="s hit" data-go="${i}:${a}"><span><small>${Q[i][0]} ${a+1}</small><br>${fix(Q[i][1][a])}</span></button>`).join('')}
 const stats=()=>D.st||={n:0,clean:0,a:{}};
 function beep(){const m=$('#m');m.classList.remove('flash');m.offsetWidth;m.classList.add('flash');navigator.vibrate?.(200);
  if(!ac||D.mute)return;ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=220;g.gain.value=.25;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.25)}
-function finish(){const x=ses;ses=null;if(!x||!x.els.some(e=>e.classList.contains('ok')))return;
+let last=null;
+function forgive(i,btn){const b=last?.bad[i];if(!b||b.done)return;b.done=true;btn.className='';btn.disabled=true;
+ const S=stats(),v=S.a[last.s+':'+b.a];if(v){v.err=Math.max(0,v.err-1);if(v.w[b.j]&&--v.w[b.j].n<1)delete v.w[b.j];
+  if(last.by[b.a].every(e=>e.matches('.ok,.f')||last.bad.some(z=>z.done&&e.dataset.p===z.a+':'+z.j)))v.ok++}
+ if(--last.left===0)S.clean++;changed()}
+function finish(){const x=ses;ses=null;if(!x||!x.els.some(e=>e.matches('.ok,.f,.miss')))return;
  const S=stats(),by={},bad=[];x.els.forEach(e=>{const[a,j]=e.dataset.p.split(':').map(Number);(by[a]||=[]).push(e);if(e.classList.contains('miss'))bad.push({a,j,w:e.textContent})});
- let good=0;for(const a in by){if(!by[a].some(e=>e.matches('.ok,.miss')))continue;const v=S.a[x.s+':'+a]||={ok:0,err:0,w:{}};if(by[a].every(e=>e.classList.contains('ok'))){v.ok++;good++}
+ let good=0;for(const a in by){if(!by[a].some(e=>e.matches('.ok,.f,.miss')))continue;const v=S.a[x.s+':'+a]||={ok:0,err:0,w:{}};if(by[a].every(e=>e.matches('.ok,.f'))){v.ok++;good++}
   for(const b of bad)if(b.a==a){v.err++;(v.w[b.j]||={w:b.w,n:0}).n++}}
- S.n++;if(!bad.length)S.clean++;changed();
- const d=document.createElement('div');d.id='ov';d.innerHTML=`<div><h1>${t('sum')}</h1><p>${t('errs')}: <b>${bad.length}</b><br>${t('okn')} (${t('ay')}): <b>${good}</b></p>`+(bad.length?bad.map(b=>`<p>${Q[x.s][0]}، ${t('ay')} ${b.a+1}، ${t('word')} ${b.j+1}: <span class="miss">${b.w}</span></p>`).join(''):good?`<p>${t('none0')}</p>`:'')+`<button id="close">${t('close')}</button></div>`;document.body.append(d)}
+ S.n++;if(!bad.length)S.clean++;changed();last={s:x.s,bad,left:bad.length,by};
+ const d=document.createElement('div');d.id='ov';d.innerHTML=`<div><h1>${t('sum')}</h1><p>${t('errs')}: <b>${bad.length}</b><br>${t('okn')} (${t('ay')}): <b>${good}</b></p>`+(bad.length?`<p><small>${t('fixtip')}</small></p>`+bad.map((b,i)=>`<p>${Q[x.s][0]}، ${t('ay')} ${b.a+1}، ${t('word')} ${b.j+1}: <button class="miss" data-fx="${i}">${b.w}</button></p>`).join(''):good?`<p>${t('none0')}</p>`:'')+`<button id="close">${t('close')}</button></div>`;document.body.append(d)}
 function statPage(){const S=stats(),l=Object.entries(S.a),sum=k=>l.reduce((n,[,v])=>n+v[k],0);
  return`<h1>${t('stat')}</h1><p>${t('sess')}: <b>${S.n}</b><br>${t('clean')}: <b>${S.clean}</b><br>${t('errs')}: <b>${sum('err')}</b><br>${t('okn')} (${t('ay')}): <b>${sum('ok')}</b></p>`+(l.length?l.sort((a,b)=>b[1].err-a[1].err).map(([k,v])=>{const[s,a]=k.split(':').map(Number);return`<p><button data-go="${k}">${Q[s][0]}، ${t('ay')} ${a+1} ↗</button><br><small>${t('errs')}: ${v.err} | ${t('okn')}: ${v.ok}</small><br>${Object.entries(v.w).map(([j,w])=>`<span class="miss">${w.w}</span> <small>(${t('word')} ${+j+1}) ×${w.n}</small>`).join('، ')}</p>`}).join(''):`<p>${t('nodata')}</p>`)}
-const H={ar:['في GitHub أنشئ مستودعاً عاماً (Public).','فك الضغط في تطبيق الملفات، ثم Add file ← Upload files وارفع كل الملفات.','Settings ← Pages ← Deploy from a branch ← main ← / (root).','افتح https://USERNAME.github.io/REPO/ في Safari، ثم مشاركة ← إضافة إلى الشاشة الرئيسية.','للتسميع: الإعدادات ← عام ← لوحة المفاتيح ← تفعيل الإملاء، واسمح بالميكروفون. التعرف تقريبي ولا يفحص التجويد أو التشكيل. اقرأ بتمهل متصل في مكان هادئ. اضغط كلمة لمعناها، وفي وضع الإخفاء تُظهرها الضغطة الأولى.','للمزامنة: GitHub ← Settings ← Developer settings ← Personal access tokens ← Tokens (classic)، اختر gist فقط، والصق الرمز في الإعدادات.','صدّر نسخة احتياطية دورياً. حذف أيقونة التطبيق قد يمحو البيانات.'],
-en:['On GitHub create a Public repository.','Unzip in Files, then Add file → Upload files and upload every file.','Settings → Pages → Deploy from a branch → main → / (root).','Open https://USERNAME.github.io/REPO/ in Safari, then Share → Add to Home Screen.','For recitation: iPhone Settings → General → Keyboard → Enable Dictation, and allow the microphone. Matching is approximate and does not check tajweed or vowels. Recite steadily somewhere quiet. Tap a word for its meaning; when hidden, the first tap reveals it.','For sync: GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic), tick gist only, paste it in Settings.','Export a backup regularly. Deleting the Home Screen icon can erase data.']};
+const H={ar:['في GitHub أنشئ مستودعاً عاماً (Public).','فك الضغط في تطبيق الملفات، ثم Add file ← Upload files وارفع كل الملفات.','Settings ← Pages ← Deploy from a branch ← main ← / (root).','افتح https://USERNAME.github.io/REPO/ في Safari، ثم مشاركة ← إضافة إلى الشاشة الرئيسية.','للتسميع: الإعدادات ← عام ← لوحة المفاتيح ← تفعيل الإملاء، واسمح بالميكروفون. التعرف تقريبي ولا يفحص التجويد أو التشكيل. اقرأ بتمهل متصل في مكان هادئ. اضغط مطولاً على كلمة لمعناها، واضغط الكلمة الحمراء لإلغاء الخطأ. كبّر الخط وصغّره بإصبعين.','للمزامنة: GitHub ← Settings ← Developer settings ← Personal access tokens ← Tokens (classic)، اختر gist فقط، والصق الرمز في الإعدادات.','صدّر نسخة احتياطية دورياً. حذف أيقونة التطبيق قد يمحو البيانات.'],
+en:['On GitHub create a Public repository.','Unzip in Files, then Add file → Upload files and upload every file.','Settings → Pages → Deploy from a branch → main → / (root).','Open https://USERNAME.github.io/REPO/ in Safari, then Share → Add to Home Screen.','For recitation: iPhone Settings → General → Keyboard → Enable Dictation, and allow the microphone. Matching is approximate and does not check tajweed or vowels. Recite steadily somewhere quiet. Long-press a word for its meaning and tap a red word to clear the mistake. Pinch with two fingers to resize text.','For sync: GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic), tick gist only, paste it in Settings.','Export a backup regularly. Deleting the Home Screen icon can erase data.']};
 function store(){localStorage.setItem(KEY,JSON.stringify(D))}
 function changed(){D.updated=Date.now();store();clearTimeout(changed.x);changed.x=setTimeout(sync,2000)}
 async function api(path,opt={}){const r=await fetch('https://api.github.com/gists'+path,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+token}});if(!r.ok)throw r.status;return r.json()}
@@ -98,11 +105,11 @@ function match(words,heard){
  return{end,res:W.slice(0,end).map((w,k)=>!w?'':good[k]||!need[k]?'ok':'miss')}}
 function stopAll(){if(rec){const r=rec;rec=null;r.onresult=null;r.stop()}finish();if(au){au.pause();au=null}}
 function recite(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(rec){stopAll();return render()}stopAll();if(!R)return say(t('nomic'));
- hide=true;render();ac||=new(window.AudioContext||window.webkitAudioContext)();ac.resume();const els=[...document.querySelectorAll('.w')],all=els.map(e=>({text:e.textContent,first:e.dataset.p.endsWith(':0')}));els.forEach(e=>e.classList.remove('ok','miss','show'));
+ hide=true;render();ac||=new(window.AudioContext||window.webkitAudioContext)();ac.resume();const els=[...document.querySelectorAll('.w')],all=els.map(e=>({text:e.textContent,first:e.dataset.p.endsWith(':0')}));els.forEach(e=>e.classList.remove('ok','miss','show','f'));
  let pos=0,end=0;const told=new Set();ses={s:cur,els};rec=new R();rec.lang='ar-SA';rec.continuous=true;rec.interimResults=true;
  rec.onresult=e=>{const l=[...e.results],heard=l.map(r=>r[0].transcript).join(' ').split(/\s+/).filter(x=>norm(x));if(!heard.length)return;
   const done=l.at(-1).isFinal,m=match(all.slice(pos),heard);end=pos+m.end;let bad=false;
-  els.forEach((el,k)=>{if(k<pos)return;el.classList.remove('ok','miss');let v=m.res[k-pos];
+  els.forEach((el,k)=>{if(k<pos||el.classList.contains('f'))return;el.classList.remove('ok','miss');let v=m.res[k-pos];
    // لا يُحكم بالخطأ إلا بعد التأكد
    if(v==='miss'&&m.res.slice(k-pos+1).filter(x=>x==='ok').length<(done?1:3))v='';
    if(v)el.classList.add(v);if(v==='miss'&&!told.has(k)){told.add(k);bad=true}});
@@ -118,7 +125,7 @@ const count=s=>Object.keys(D.ayat).filter(k=>k.startsWith(s+':')).length;
 function render(){document.documentElement.lang=D.lang;document.documentElement.dir=D.lang==='ar'?'rtl':'ltr';let h='';
  if(tab==='home'&&cur===null)h=`<h1>${t('home')}</h1><input id="find" placeholder="${t('find2')}"><div id="res"></div>`+Q.map((s,i)=>`<button class="s" data-s="${i}"><span>${i+1}. ${s[0]}</span><small>${count(i)}/${s[1].length} ${t('saved')}</small></button>`).join('');
  else if(tab==='home'){const n=Q[cur][1].length,o=v=>Q[cur][1].map((_,i)=>`<option value="${i}" ${i===v?'selected':''}>${i+1}</option>`).join('');
-  h=`<div class="row"><button id="back">${t('home')}</button><h1>${Q[cur][0]}</h1></div><div class="row"><label>${t('from')}<select id="from">${o(from)}</select></label><label>${t('to')}<select id="to">${o(to)}</select></label><label>${t('rep')}<select id="rep">${[1,3,5,10].map(x=>`<option ${x===rep?'selected':''}>${x}</option>`).join('')}</select></label></div><div class="row"><label>${t('reciter')}<select id="reciter">${opts(REC,D.reciter)}</select></label></div><div class="row"><button data-z="-3">A−</button><button data-z="3">A+</button></div><small>${t('tip')}</small><p id="msg"></p><div class="q ${hide?'hide':''}">`;
+  h=`<div class="row"><button id="back">${t('home')}</button><h1>${Q[cur][0]}</h1></div><div class="row"><label>${t('from')}<select id="from">${o(from)}</select></label><label>${t('to')}<select id="to">${o(to)}</select></label><label>${t('rep')}<select id="rep">${[1,3,5,10].map(x=>`<option ${x===rep?'selected':''}>${x}</option>`).join('')}</select></label></div><div class="row"><label>${t('reciter')}<select id="reciter">${opts(REC,D.reciter)}</select></label></div><small>${t('tip')}</small><p id="msg"></p><div class="q ${hide?'hide':''}">`;
   for(let i=from;i<=Math.min(to,n-1);i++)h+=ayah(i);
   h+=`</div><div id="bar"><button id="hide" class="${hide?'on':''}">${t('hide')}</button><button id="play">${t('play')}</button><button id="mic">${t('mic')}</button></div>`}
  else if(tab==='rev'){const due=Object.entries(D.ayat).filter(([,v])=>v.due<=Date.now());h=`<h1>${t('rev')} (${due.length})</h1>`+(due.length?due.slice(0,20).map(([k])=>{const[s,a]=k.split(':').map(Number);return`<p><button data-go="${k}">${Q[s][0]} ${a+1} ↗</button></p><div class="q hide">${fix(Q[s][1][a]).split(' ').map(w=>`<span class="w">${w}</span>`).join(' ')}</div><div class="row"><button data-g="${k}">${t('good')}</button><button data-r="${k}">${t('again')}</button></div>`}).join(''):`<p>${t('none')}</p>`)}
@@ -126,12 +133,20 @@ function render(){document.documentElement.lang=D.lang;document.documentElement.
  else if(tab==='set')h=`<h1>${t('set')}</h1><div class="row"><button data-l="ar">العربية</button><button data-l="en">English</button></div><div class="row"><button id="mute" class="${D.mute?'':'on'}">${t('alert')}</button></div><div class="row"><button id="exp">${t('exp')}</button><label class="file">${t('imp')}<input type="file" id="imp" accept=".json"></label></div><label>${t('tok')}<input type="password" id="tok" value="${token.replace(/"/g,'')}"></label><div class="row"><button id="savetok">${t('save')}</button></div><p><small>${t('note')}</small></p><p id="msg">${msg}</p>`;
  else h=`<h1>${t('help')}</h1><ol>${H[D.lang].map(x=>`<li>${x}</li>`).join('')}</ol><small>Text: QuranEnc via quran-json (CC BY-SA 4.0). Audio: everyayah.com. Tafsir: quranenc.com</small>`;
  $('#m').innerHTML=h;setTimeout(save);$('#n').innerHTML=['home','rev','stat','set','help'].map(k=>`<button data-t="${k}" class="${k===tab?'on':''}">${t(k)}</button>`).join('')}
-document.onclick=e=>{const b=e.target.closest('button,.w');if(!b)return;const d=b.dataset;
- if(b.classList.contains('w')){if(!d.p||b.closest('.hide')&&!b.matches('.ok,.miss,.show'))return b.classList.toggle('show');return meaning(b)}
- if(d.n)return sheet(+d.n);
+let lt=0,lp=false,lx=0,ly=0;const unpress=()=>clearTimeout(lt);
+document.addEventListener('pointerdown',e=>{unpress();lp=false;const w=e.target.closest('.w[data-p]');if(!w||!e.isPrimary)return;lx=e.clientX;ly=e.clientY;lt=setTimeout(()=>{lp=true;meaning(w)},500)});
+document.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-lx,e.clientY-ly)>10)unpress()});
+for(const n of['pointerup','pointercancel','touchstart'])document.addEventListener(n,e=>{if(n!=='touchstart'||e.touches.length>1)unpress()},{passive:true});
+document.addEventListener('contextmenu',e=>{if(e.target.closest('.w'))e.preventDefault()});
+document.onclick=e=>{if(lp){lp=false;return}
+ if($('#pop')){if(!e.target.closest('#pop'))return $('#pop').remove();if(e.target.id==='px')return $('#pop').remove()}
+ const b=e.target.closest('button,.w');if(!b)return;const d=b.dataset;
+ if(d.fx!==undefined)return forgive(+d.fx,b);
+ if(b.classList.contains('w')){if(b.classList.contains('miss')){b.classList.remove('miss');return b.classList.add('f','show')}return b.classList.toggle('show')}
+ if(d.n){$('#pop')?.remove();return sheet(+d.n)}
  if(b.id==='close')return $('#ov').remove();
  if(b.id==='mic')return recite();if(b.id==='play')return play();
- if(d.z)return size(fs+ +d.z);if(d.go)return go(d.go);if(d.a)return sheet(+d.a);
+ if(d.go)return go(d.go);if(d.a)return sheet(+d.a);
  if(b.id==='memo'){const k=d.k;if(D.ayat[k])delete D.ayat[k];else D.ayat[k]={step:0,due:Date.now()+DAY};b.textContent=t(D.ayat[k]?'unmemo':'memo');$(`[data-a="${k.split(':')[1]}"]`)?.classList.toggle('done');return changed()}
  stopAll();
  if(d.t){tab=d.t;msg='';scrollTo(0,0)}else if(d.s){cur=+d.s;from=0;to=Math.min(9,Q[cur][1].length-1);scrollTo(0,0)}
