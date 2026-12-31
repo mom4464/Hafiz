@@ -21,9 +21,8 @@ if(!P){const r=await fetch('phonetic.json');if(!r.ok)throw Error('phonetic.json'
 if(!model){ort.env.wasm.wasmPaths=ORT;ort.env.wasm.numThreads=1;
 tokens=(await(await cached(HF+'tokens.txt')).text()).trim().split('\n').map(l=>l.split(' ')[0]);
 model=await ort.InferenceSession.create(await(await cached(HF+'nur-listen-tiny-stretch-v2.int8.onnx')).arrayBuffer())}}
-async function hear(blob){
-const c=new AudioContext(),a=await c.decodeAudioData(await blob.arrayBuffer());c.close();
-const off=new OfflineAudioContext(1,Math.ceil((a.duration+1.2)*16000),16000),s=off.createBufferSource();s.buffer=a;s.connect(off.destination);s.start(.6); // silence helps the first word
+async function hear(pcm,rate){
+const off=new OfflineAudioContext(1,Math.ceil((pcm.length/rate+1.2)*16000),16000),buf=off.createBuffer(1,pcm.length,rate),s=off.createBufferSource();buf.getChannelData(0).set(pcm);s.buffer=buf;s.connect(off.destination);s.start(.6); // silence helps the first word
 const y=(await model.run({x:fbank((await off.startRendering()).getChannelData(0))})).log_probs.data;let prev=0,text='';
 for(let r=0;r<y.length;r+=43){let b=0;for(let k=1;k<43;k++)if(y[r+k]>y[r+b])b=k;if(b&&b!==prev)text+=tokens[b];prev=b}return text}
 const strict=()=>localStorage.getItem('strict')==='1';
@@ -51,26 +50,41 @@ else if(j<0){const wasl=i>0&&(aya[i]!==aya[i-1]&&ref[i]==='ء'||i>1&&aya[i-1]!==
 else if(i>=0&&i+1<ref.length&&aya[i]===aya[i+1])add(id[i],h[j])}
 return words.map((w,n)=>n>reach?'':err[n]>=1?'miss':'ok')}
 const oldRecite=recite,oldStop=stopAll,oldRender=render;let cur2=null;
-function drop(){if(cur2){const r=cur2;cur2=null;r.onstop=()=>r.stream.getTracks().forEach(t=>t.stop());r.stop()}}
+function drop(){if(cur2){const r=cur2;cur2=null;r.close()}}
 stopAll=function(){drop();oldStop()};
 const useOld=()=>localStorage.getItem('oldrec')==='1';
+const TAP="registerProcessor('tap',class extends AudioWorkletProcessor{process(i){if(i[0][0])this.port.postMessage(i[0][0].slice());return true}})";
+const button=on=>{const b=document.querySelector('#mic');if(b){b.textContent=on?t('stop'):tx('🎙 تسميع','🎙 Recite');b.classList.toggle('on',on)}};
 recite=async function(){
 if(useOld())return oldRecite();
-if(cur2){const r=cur2;cur2=null;r.stop();return}
+if(cur2){const r=cur2;cur2=null;r.stopped=true;button(false);say(tx('جارٍ التحليل الأخير…','Final check…'));return}
 stopAll();
-ac||=new(window.AudioContext||window.webkitAudioContext)();ac.resume();
-try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-hide=true;render();const els=[...document.querySelectorAll('.w')],sura=cur,parts=[],r=new MediaRecorder(stream);
-els.forEach(e=>e.classList.remove('ok','miss','show','f'));
-r.ondataavailable=e=>parts.push(e.data);
-r.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());say(tx('جارٍ التحليل… أول مرة ينزّل النموذج','Analysing… first time downloads the model'));
-try{await load();const res=judge(els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),P[sura],await hear(new Blob(parts,{type:r.mimeType})));
-if(cur!==sura||!els[0].isConnected)return;
-ses={s:sura,els};els.forEach((e,k)=>{if(res[k])e.classList.add(res[k])});if(res.includes('miss'))beep();finish();say('')}
-catch(e){say('Error: '+e.message)}
-const b=document.querySelector('#mic');if(b){b.textContent=tx('🎙 تسميع','🎙 Recite');b.classList.remove('on')}};
-r.start();cur2=r;const b=document.querySelector('#mic');b.textContent=t('stop');b.classList.add('on');say(tx('اقرأ الآن، ثم اضغط إيقاف','Recite now, then press stop'))}
-catch(e){say(t('nomic'))}};
+const ctx=new(window.AudioContext||window.webkitAudioContext)();ac||=ctx;ac.resume();ctx.resume();
+let stream;const rec2={stopped:false,dead:false,close(){this.dead=true;this.off()},off(){stream?.getTracks().forEach(t=>t.stop());if(ctx!==ac&&ctx.state!=='closed')ctx.close()}};
+try{cur2=rec2;stream=await navigator.mediaDevices.getUserMedia({audio:true});
+const url=URL.createObjectURL(new Blob([TAP],{type:'text/javascript'}));await ctx.audioWorklet.addModule(url);
+if(rec2.dead)return rec2.off();
+const parts=[];let len=0;const node=new AudioWorkletNode(ctx,'tap');node.port.onmessage=e=>{if(!rec2.stopped){parts.push(e.data);len+=e.data.length}};
+ctx.createMediaStreamSource(stream).connect(node);node.connect(ctx.destination);
+hide=true;render();const els=[...document.querySelectorAll('.w')],sura=cur,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),told=new Set();
+els.forEach(e=>e.classList.remove('ok','miss','show','f'));button(true);
+say(tx('جارٍ تجهيز النموذج… ','Preparing the model… '));await load();
+if(!rec2.dead&&!rec2.stopped)say(tx('اقرأ الآن، تظهر الكلمات أثناء قراءتك','Recite now, words appear as you go'));
+let done=0;
+while(!rec2.dead){
+const last=rec2.stopped;if(last)rec2.off();
+if(len-done>ctx.sampleRate*(last?0:1)){done=len;const pcm=new Float32Array(len);let p=0;for(const c of parts){pcm.set(c,p);p+=c.length}
+const res=judge(words,P[sura],await hear(pcm,ctx.sampleRate));
+if(rec2.dead||!els[0]?.isConnected)break;
+let reach=-1;res.forEach((r,k)=>{if(r)reach=k});
+let fresh=false,shown=-1;els.forEach((e,k)=>{if(e.classList.contains('f'))return;
+const r=res[k]==='miss'&&!last&&k>reach-2?'':res[k]; // the newest words may still be half spoken
+e.classList.remove('ok','miss');if(r){e.classList.add(r);shown=k}if(r==='miss'&&!told.has(k)){told.add(k);fresh=true}});
+if(fresh)beep();if(shown>=0){ses={s:sura,els};els[shown].scrollIntoView({block:'center'})}}
+if(last){finish();say('');break}
+await new Promise(ok=>setTimeout(ok,700))}
+rec2.off()}
+catch(e){rec2.off();if(cur2===rec2)cur2=null;button(false);say(stream?'Error: '+e.message:t('nomic'))}};
 render=function(){oldRender();const m=document.querySelector('#msg');if(!m||!document.querySelector('#mic'))return;
 const l=document.createElement('label');l.innerHTML='<input type="checkbox"> '+tx('استخدم التعرف القديم (Safari)','Use old recognition (Safari)');
 const c=l.firstChild;c.checked=useOld();c.onchange=()=>{stopAll();localStorage.setItem('oldrec',c.checked?'1':'0')};m.before(l);
