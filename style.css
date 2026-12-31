@@ -15,3 +15,5 @@ small{color:var(--mute)}
 nav,#bar{position:fixed;left:0;right:0;display:flex;gap:6px;padding:6px 10px;background:var(--card);border-top:1px solid var(--line)}
 nav{bottom:0;padding-bottom:calc(env(safe-area-inset-bottom) + 6px)}
 #bar{bottom:calc(env(safe-area-inset-bottom) + 59px)}nav button,#bar button{flex:1;padding:6px}
+nav button{font-size:.85rem}.flash{animation:f .6s}@keyframes f{30%{background:var(--bad)}}
+#ov{position:fixed;inset:0;z-index:9;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px)}
