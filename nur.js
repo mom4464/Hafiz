@@ -26,7 +26,7 @@ const off=new OfflineAudioContext(1,Math.ceil((pcm.length/rate+1.2)*16000),16000
 const y=(await model.run({x:fbank((await off.startRendering()).getChannelData(0))})).log_probs.data;let prev=0,text='';
 for(let r=0;r<y.length;r+=43){let b=0;for(let k=1;k<43;k++)if(y[r+k]>y[r+b])b=k;if(b&&b!==prev)text+=tokens[b];prev=b}return text}
 const strict=()=>localStorage.getItem('strict')==='1';
-const clean=s=>s.replace(/[\s\u0640ڇؙ۪ۜٲ]/g,'').replace(strict()?/([اۦۥوين۾ںم])\1+/g:/(.)\1+/g,'$1');
+const clean=s=>s.replace(/[\s\u0640ڇؙ۪ۜٲ]/g,'').replace(strict()?/([اۦۥوين۾ںم])\1+/g:/(.)\1+/g,'$1').replace(/ں/g,'ن').replace(/۾/g,'م');
 // alignment; returns [i,j] pairs (-1 = gap). free: score-based, extra heard text and unread end of a are ignored
 function align(a,b,sub,free){const n=a.length,m=b.length,w=m+1,D0=new Int32Array((n+1)*w),hit=free?2:0,bad=free?-1:-sub,gap=-1;
 let bi=0,bj=0,best=0;
@@ -53,11 +53,37 @@ judge.info={ex,hr,err};
 return words.map((w,n)=>n>reach?'':err[n]>=1?'miss':'ok')}
 const oldRecite=recite,oldStop=stopAll,oldRender=render;let cur2=null;
 function drop(){if(cur2){const r=cur2;cur2=null;r.close()}}
-stopAll=function(){drop();oldStop()};
+stopAll=function(){drop();dropBoth();oldStop()};
+// same letters, same length, different vowel = a vowel mistake; anything else from the model is ignored
+function vowelSlip(exp,got,end){const c=x=>x.replace(/(.)\1+/g,'$1'),bare=x=>x.replace(/[\u064E-\u0650]/g,'');let a=c(exp),b=c(got);
+if(end){a=a.replace(/[\u064E-\u0650]$/,'');b=b.replace(/[\u064E-\u0650]$/,'')}return a!==b&&a.length===b.length&&bare(a)===bare(b)}
+const useBoth=()=>localStorage.getItem('both')==='1';
+let both=null;
+function dropBoth(){if(both){both.off();both=null}}
+async function combined(){
+if(both&&rec){const c=both,r=rec;rec=null;r.onresult=null;r.stop();c.off();button(false);say(tx('جارٍ فحص الحركات…','Checking vowels…'));
+ try{await load();const pcm=new Float32Array(c.len);let p=0;for(const q of c.parts){pcm.set(q,p);p+=q.length}
+ const words=c.x.els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),heard=await hear(pcm,c.rate);judge(words,P[c.x.s],heard);
+ if(ses!==c.x||!c.x.els[0].isConnected)return;
+ const info=judge.info,slips=[];c.x.els.forEach((e,k)=>{if(e.classList.contains('ok')&&vowelSlip(info.ex[k],info.hr[k],words[k+1]?.aya!==words[k].aya)){e.classList.replace('ok','miss');slips.push(`${e.dataset.p} ${e.textContent} | expected ${info.ex[k]} | heard ${info.hr[k]}`)}});
+ if(slips.length)beep();finish();say('');
+ localStorage.setItem('dbg',localStorage.getItem('dbg')+['','combined mode, model heard:',heard,'vowel mistakes:',...slips].join('\n'))}
+ catch(e){finish();say('Error: '+e.message)}
+ if(both===c)both=null;return}
+stopAll();oldRecite();if(!rec)return;
+const ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume();
+const c=both={x:ses,parts:[],len:0,rate:ctx.sampleRate,off(){this.stream?.getTracks().forEach(t=>t.stop());if(ctx.state!=='closed')ctx.close()}};
+load().catch(()=>{});
+try{c.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP],{type:'text/javascript'})));
+ if(both!==c)return c.off();
+ const node=new AudioWorkletNode(ctx,'tap');node.port.onmessage=e=>{c.parts.push(e.data);c.len+=e.data.length};ctx.createMediaStreamSource(c.stream).connect(node);node.connect(ctx.destination)}
+catch(e){say(tx('تعذر تسجيل الصوت لفحص الحركات','Could not record for the vowel check'))}}
 const useOld=()=>localStorage.getItem('oldrec')==='1';
 const TAP="registerProcessor('tap',class extends AudioWorkletProcessor{process(i){if(i[0][0])this.port.postMessage(i[0][0].slice());return true}})";
 const button=on=>{const b=document.querySelector('#mic');if(b){b.textContent=on?t('stop'):tx('🎙 تسميع','🎙 Recite');b.classList.toggle('on',on)}};
 recite=async function(){
+if(useBoth())return combined();
 if(useOld())return oldRecite();
 if(cur2){const r=cur2;cur2=null;r.stopped=true;button(false);say(tx('جارٍ التحليل الأخير…','Final check…'));return}
 stopAll();
@@ -94,6 +120,8 @@ const c=l.firstChild;c.checked=useOld();c.onchange=()=>{stopAll();localStorage.s
 const x=document.createElement('label');x.innerHTML='<input type="checkbox"> '+tx('تدقيق صارم للحركات','Strict vowel check');x.style.display='block';
 const cp=document.createElement('button');cp.textContent=tx('📋 انسخ سجل آخر تسميع','📋 Copy last recitation log');cp.onclick=async ev=>{ev.stopPropagation();const v=localStorage.getItem('dbg');if(!v)return say(tx('لا يوجد سجل بعد','No log yet'));
 try{await navigator.clipboard.writeText(v);say(tx('تم النسخ، الصقه في المحادثة','Copied, paste it in the chat'))}catch{const a=document.createElement('textarea');a.value=v;a.rows=10;a.style.width='100%';cp.after(a);a.select()}};m.before(cp);
-const y=x.firstChild;y.checked=strict();y.onchange=()=>localStorage.setItem('strict',y.checked?'1':'0');m.before(x)};
+const y=x.firstChild;y.checked=strict();y.onchange=()=>localStorage.setItem('strict',y.checked?'1':'0');m.before(x);
+const z=document.createElement('label');z.innerHTML='<input type="checkbox"> '+tx('دمج الوضعين (تجريبي)','Combine both modes (experimental)');z.style.display='block';
+const w=z.firstChild;w.checked=useBoth();w.onchange=()=>{stopAll();localStorage.setItem('both',w.checked?'1':'0')};m.before(z)};
 render();
 })();
