@@ -44,10 +44,12 @@ for(const[i,j]of align(L,R,2))if(i>=0&&j>=0&&L[i]===R[j])id[j]=of[i];
 for(let j=ref.length-2;j>=0;j--)if(id[j]<0&&ref[j]===ref[j+1])id[j]=id[j+1];
 let last=words.findIndex(w=>w.aya===keys[0]);for(let j=0;j<ref.length;j++){if(id[j]<0||words[id[j]].aya!==aya[j])id[j]=words[last].aya===aya[j]?last:words.findIndex(w=>w.aya===aya[j]);last=id[j]}
 const h=[...clean(heard)],err={},add=(k,c)=>err[k]=(err[k]||0)+(/[\u064E-\u0650]/.test(c)&&!strict()?.4:1);let reach=-1;
-for(const[i,j]of align(ref,h,1,true)){
+const ex=words.map(()=>''),hr=words.map(()=>'');
+for(const[i,j]of align(ref,h,1,true)){if(i>=0){if(j>=0){ex[id[i]]+=ref[i];hr[id[i]]+=h[j]}else ex[id[i]]+=ref[i]}else if(j>=0&&id[0]!==undefined)hr[id[0]]+=h[j];
 if(i>=0&&j>=0){reach=Math.max(reach,id[i]);if(ref[i]!==h[j])add(id[i],ref[i])}
 else if(j<0){const wasl=i>0&&(aya[i]!==aya[i-1]&&ref[i]==='ء'||i>1&&aya[i-1]!==aya[i-2]&&ref[i-1]==='ء');if(!wasl)add(id[i],ref[i])}
 else if(i>=0&&i+1<ref.length&&aya[i]===aya[i+1])add(id[i],h[j])}
+judge.info={ex,hr,err};
 return words.map((w,n)=>n>reach?'':err[n]>=1?'miss':'ok')}
 const oldRecite=recite,oldStop=stopAll,oldRender=render;let cur2=null;
 function drop(){if(cur2){const r=cur2;cur2=null;r.close()}}
@@ -66,7 +68,7 @@ const url=URL.createObjectURL(new Blob([TAP],{type:'text/javascript'}));await ct
 if(rec2.dead)return rec2.off();
 const parts=[];let len=0;const node=new AudioWorkletNode(ctx,'tap');node.port.onmessage=e=>{if(!rec2.stopped){parts.push(e.data);len+=e.data.length}};
 ctx.createMediaStreamSource(stream).connect(node);node.connect(ctx.destination);
-hide=true;render();const els=[...document.querySelectorAll('.w')],sura=cur,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),told=new Set();
+hide=true;render();const els=[...document.querySelectorAll('.w')],sura=cur,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),told=new Set(),flags=[];let prev=[];
 els.forEach(e=>e.classList.remove('ok','miss','show','f'));button(true);
 say(tx('جارٍ تجهيز النموذج… ','Preparing the model… '));await load();
 if(!rec2.dead&&!rec2.stopped)say(tx('اقرأ الآن، تظهر الكلمات أثناء قراءتك','Recite now, words appear as you go'));
@@ -74,12 +76,13 @@ let done=0;
 while(!rec2.dead){
 const last=rec2.stopped;if(last)rec2.off();
 if(len-done>ctx.sampleRate*(last?0:1)){done=len;const pcm=new Float32Array(len);let p=0;for(const c of parts){pcm.set(c,p);p+=c.length}
-const res=judge(words,P[sura],await hear(pcm,ctx.sampleRate));
+const heard=await hear(pcm,ctx.sampleRate),res=judge(words,P[sura],heard),info=judge.info;
 if(rec2.dead||!els[0]?.isConnected)break;
 let reach=-1;res.forEach((r,k)=>{if(r)reach=k});
 let fresh=false,shown=-1;els.forEach((e,k)=>{if(e.classList.contains('f'))return;
-const r=res[k]==='miss'&&!last&&k>reach-2?'':res[k]; // the newest words may still be half spoken
-e.classList.remove('ok','miss');if(r){e.classList.add(r);shown=k}if(r==='miss'&&!told.has(k)){told.add(k);fresh=true}});
+const r=res[k]==='miss'&&!last&&(k>reach-2||prev[k]!=='miss')?'':res[k]; // wait for two passes before flagging
+e.classList.remove('ok','miss');if(r){e.classList.add(r);shown=k}if(r==='miss'&&!told.has(k)){told.add(k);fresh=true;flags.push(`${e.dataset.p} ${e.textContent} | heard then: ${info.hr[k]}`)}});prev=res;
+report(`nur ${strict()?'strict':'normal'}${last?' final':''}`,sura,['heard:',heard,'reference:',...[...new Set(words.map(w=>w.aya))].map(a=>`${a}: ${P[sura][a]}`),'words (ayah:word | original | expected | heard | errors | verdict):',...els.map((e,k)=>`${e.dataset.p} | ${e.textContent} | ${info.ex[k]} | ${info.hr[k]} | ${(info.err[k]||0).toFixed(1)} | ${verdict(e)}`),'flagged while reciting:',...flags]);
 if(fresh)beep();if(shown>=0){ses={s:sura,els};els[shown].scrollIntoView({block:'center'})}}
 if(last){finish();say('');break}
 await new Promise(ok=>setTimeout(ok,700))}
@@ -89,6 +92,8 @@ render=function(){oldRender();const m=document.querySelector('#msg');if(!m||!doc
 const l=document.createElement('label');l.innerHTML='<input type="checkbox"> '+tx('استخدم التعرف القديم (Safari)','Use old recognition (Safari)');
 const c=l.firstChild;c.checked=useOld();c.onchange=()=>{stopAll();localStorage.setItem('oldrec',c.checked?'1':'0')};m.before(l);
 const x=document.createElement('label');x.innerHTML='<input type="checkbox"> '+tx('تدقيق صارم للحركات','Strict vowel check');x.style.display='block';
+const cp=document.createElement('button');cp.textContent=tx('📋 انسخ سجل آخر تسميع','📋 Copy last recitation log');cp.onclick=async ev=>{ev.stopPropagation();const v=localStorage.getItem('dbg');if(!v)return say(tx('لا يوجد سجل بعد','No log yet'));
+try{await navigator.clipboard.writeText(v);say(tx('تم النسخ، الصقه في المحادثة','Copied, paste it in the chat'))}catch{const a=document.createElement('textarea');a.value=v;a.rows=10;a.style.width='100%';cp.after(a);a.select()}};m.before(cp);
 const y=x.firstChild;y.checked=strict();y.onchange=()=>localStorage.setItem('strict',y.checked?'1':'0');m.before(x)};
 render();
 })();
