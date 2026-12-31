@@ -22,7 +22,8 @@ function save(){localStorage.setItem('pos',JSON.stringify({tab,cur,from,to,y:scr
 addEventListener('scroll',()=>{clearTimeout(save.x);save.x=setTimeout(save,300)});addEventListener('pagehide',save);
 let pd=0,pf=0;const dist=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
 addEventListener('touchstart',e=>{if(e.touches.length===2){pd=dist(e);pf=fs}},{passive:true});
-addEventListener('touchmove',e=>{if(e.touches.length===2&&pd)size(Math.round(pf*dist(e)/pd))},{passive:true});
+addEventListener('touchmove',e=>{if(e.touches.length!==2)return;e.preventDefault();if(pd)size(Math.round(pf*dist(e)/pd))},{passive:false});
+for(const n of['gesturestart','gesturechange'])document.addEventListener(n,e=>e.preventDefault(),{passive:false});
 addEventListener('touchend',()=>pd=0);
 function go(k){const[x,a]=k.split(':').map(Number);stopAll();$('#ov')?.remove();tab='home';cur=x;from=a-a%10;to=Math.min(from+9,Q[x][1].length-1);render();$(`[data-a="${a}"]`).scrollIntoView({block:'center'})}
 function sheet(a){$('#ov')?.remove();if(a<from||a>to){stopAll();$('#ov')?.remove();from=a-a%10;to=Math.min(from+9,Q[cur][1].length-1);render()}const k=cur+':'+a,d=document.createElement('div');d.id='ov';d.dataset.k=k;
@@ -73,47 +74,17 @@ function mark(v){synced=v;localStorage.setItem('syn',v)}
 function say(s){msg=s;const e=$('#msg');if(e)e.textContent=s}
 addEventListener('online',sync);
 const norm=w=>w.replace(/ـٰ|ٰ/g,'').replace(/[^\u0621-\u064A\u0671]/g,'').replace(/[اأإآٱء]/g,'').replace(/ة/g,'ه').replace(/[ىئ]/g,'ي').replace(/ؤ/g,'و');
-function near(a,b){if(a===b)return true;if(Math.min(a.length,b.length)<3)return false;let i=0;while(a[i]===b[i])i++;const x=a.length-b.length;return x===0?a.slice(i+1)===b.slice(i+1):x===1?a.slice(i+1)===b.slice(i):x===-1&&a.slice(i)===b.slice(i+1)}
+function near(a,b){if(a===b)return true;if(Math.min(a.length,b.length)<3)return false;let i=0;while(a[i]===b[i])i++;if(!i)return false;const x=a.length-b.length;return x===0?a.slice(i+1)===b.slice(i+1):x===1?a.slice(i+1)===b.slice(i):x===-1&&a.slice(i)===b.slice(i+1)}
 const bare=w=>w.replace(/[^\u0621-\u064A\u0671]/g,'');
 const sk=w=>norm(w).replace(/(.)\1+/g,'$1');
-const MQ={الم:'الف لام ميم',المص:'الف لام ميم صاد',الر:'الف لام را',المر:'الف لام ميم را',كهيعص:'كاف ها يا عين صاد',طه:'طا ها',طسم:'طا سين ميم',طس:'طا سين',يس:'يا سين',ص:'صاد',حم:'حا ميم',عسق:'عين سين قاف',ق:'قاف',ن:'نون'};
-// مطابقة الحروف المتصلة حتى لا يُحسب الإدغام ودمج الكلمات أو فصلها خطأً
-function match(words,heard){
- const E=[],own=[],opt=[],W=words.map(x=>sk(x.text));
- words.forEach((x,k)=>{const m=x.first&&MQ[bare(x.text)];if(m){W[k]=sk(m.replace(/ /g,''));heard=heard.map(h=>h===bare(x.text)?m:h)}});
- const H=heard.join(' ').split(/\s+/).map(sk).join('').replace(/(.)\1+/g,'$1');
- let len=0,n=0;while(n<W.length&&len<H.length+30)len+=W[n++].length;
- for(let k=0;k<n;k++){const w=W[k],next=W.slice(k+1).find(Boolean)||'',r=bare(words[k].text);
-  [...w].forEach((c,i)=>{const last=i===w.length-1&&!!next;E.push(c);own.push(k);
-   opt.push(last&&(c===next[0]||r.endsWith('ن')&&/^[ينملوربي]/.test(next)||r.endsWith('م')&&/^[مب]/.test(next)))})}
- const R=H.length,C=E.length,D_=[];
- for(let i=0;i<=R;i++){D_[i]=new Float32Array(C+1);for(let j=0;j<=C;j++){
-  if(!i&&!j)continue;let v=1e9;
-  if(i)v=D_[i-1][j]+1;
-  if(j)v=Math.min(v,D_[i][j-1]+(opt[j-1]?0:1));
-  if(i&&j)v=Math.min(v,D_[i-1][j-1]+(H[i-1]===E[j-1]?0:opt[j-1]?.2:1));
-  D_[i][j]=v}}
- let j=0;for(let k=1;k<=C;k++)if(D_[R][k]<D_[R][j])j=k;
- const hit=W.map(()=>0),need=W.map(()=>0);E.forEach((c,x)=>{if(!opt[x])need[own[x]]++});
- for(let i=R;i>0&&j>0;){
-  if(H[i-1]===E[j-1]&&D_[i][j]===D_[i-1][j-1]){if(!opt[j-1])hit[own[j-1]]++;i--;j--}
-  else if(D_[i][j]===D_[i][j-1]+(opt[j-1]?0:1))j--;
-  else if(D_[i][j]===D_[i-1][j]+1)i--;
-  else{i--;j--}}
- const good=W.map((w,k)=>w&&(need[k]?hit[k]/need[k]>=(need[k]<3?.5:.6):false));
- let end=0;good.forEach((g,k)=>{if(g)end=k+1});
- return{end,res:W.slice(0,end).map((w,k)=>!w?'':good[k]||!need[k]?'ok':'miss')}}
+function match(exp,heard,i){const res={};for(const h of heard){for(let j=i;j<Math.min(i+4,exp.length);j++)if(near(exp[j],h)){for(;i<j;i++)if(exp[i])res[i]='miss';res[j]='ok';i=j+1;break}while(i<exp.length&&!exp[i])i++}return[res,i]}
 function stopAll(){if(rec){const r=rec;rec=null;r.onresult=null;r.stop()}finish();if(au){au.pause();au=null}}
 function recite(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(rec){stopAll();return render()}stopAll();if(!R)return say(t('nomic'));
- hide=true;render();ac||=new(window.AudioContext||window.webkitAudioContext)();ac.resume();const els=[...document.querySelectorAll('.w')],all=els.map(e=>({text:e.textContent,first:e.dataset.p.endsWith(':0')}));els.forEach(e=>e.classList.remove('ok','miss','show','f'));
+ hide=true;render();ac||=new(window.AudioContext||window.webkitAudioContext)();ac.resume();const els=[...document.querySelectorAll('.w')],exp=els.map(e=>norm(e.textContent));els.forEach(e=>e.classList.remove('ok','miss','show','f'));
  let pos=0,end=0;const told=new Set();ses={s:cur,els};rec=new R();rec.lang='ar-SA';rec.continuous=true;rec.interimResults=true;
- rec.onresult=e=>{const l=[...e.results],heard=l.map(r=>r[0].transcript).join(' ').split(/\s+/).filter(x=>norm(x));if(!heard.length)return;
-  const done=l.at(-1).isFinal,m=match(all.slice(pos),heard);end=pos+m.end;let bad=false;
-  els.forEach((el,k)=>{if(k<pos||el.classList.contains('f'))return;el.classList.remove('ok','miss');let v=m.res[k-pos];
-   // لا يُحكم بالخطأ إلا بعد التأكد
-   if(v==='miss'&&m.res.slice(k-pos+1).filter(x=>x==='ok').length<(done?1:3))v='';
-   if(v)el.classList.add(v);if(v==='miss'&&!told.has(k)){told.add(k);bad=true}});
-  if(bad)beep();if(end>pos)els[end-1].scrollIntoView({block:'center'})};
+ rec.onresult=e=>{const heard=[...e.results].map(r=>r[0].transcript).join(' ').split(/\s+/).map(norm).filter(Boolean);const[res,i]=match(exp,heard,pos);end=i;
+  els.forEach((el,k)=>{if(k<pos||el.classList.contains('f'))return;el.classList.remove('ok','miss');if(res[k])el.classList.add(res[k])});
+  if(els.some((el,k)=>el.classList.contains('miss')&&!told.has(k)&&told.add(k)))beep();if(res[i-1])els[i-1].scrollIntoView({block:'center'})};
  rec.onerror=e=>{if(e.error!=='no-speech'){rec=null;finish();render();say(t('nomic'))}};
  rec.onend=()=>{if(rec){pos=Math.max(pos,end);try{rec.start()}catch{rec=null;finish();render()}}};
  rec.start();$('#mic').textContent=t('stop');$('#mic').classList.add('on');say(t('listen'))}
