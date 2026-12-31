@@ -48,7 +48,9 @@ function forgive(i,btn){const b=last?.bad[i];if(!b||b.done)return;b.done=true;bt
  const S=stats(),v=S.a[last.s+':'+b.a];if(v){v.err=Math.max(0,v.err-1);if(v.w[b.j]&&--v.w[b.j].n<1)delete v.w[b.j];
   if(last.by[b.a].every(e=>e.matches('.ok,.f')||last.bad.some(z=>z.done&&e.dataset.p===z.a+':'+z.j)))v.ok++}
  if(--last.left===0)S.clean++;changed()}
-function finish(){const x=ses;ses=null;if(!x||!x.els.some(e=>e.matches('.ok,.f,.miss')))return;
+const verdict=e=>e.classList.contains('miss')?'خطأ':e.classList.contains('ok')?'صح':'-';
+function report(mode,s,body){localStorage.setItem('dbg',[`Hafiz debug | ${mode} | ${new Date().toISOString()}`,`sura ${s+1}`,navigator.userAgent,...body].join('\n'))}
+function finish(){const x=ses;ses=null;if(x?.heard)report('safari',x.s,['heard:',...x.heard,'words (ayah:word | original | expected | verdict):',...x.els.map(e=>`${e.dataset.p} | ${e.textContent} | ${norm(e.textContent)} | ${verdict(e)}`)]);if(!x||!x.els.some(e=>e.matches('.ok,.f,.miss')))return;
  const S=stats(),by={},bad=[];x.els.forEach(e=>{const[a,j]=e.dataset.p.split(':').map(Number);(by[a]||=[]).push(e);if(e.classList.contains('miss'))bad.push({a,j,w:e.textContent})});
  let good=0;for(const a in by){if(!by[a].some(e=>e.matches('.ok,.f,.miss')))continue;const v=S.a[x.s+':'+a]||={ok:0,err:0,w:{}};if(by[a].every(e=>e.matches('.ok,.f'))){v.ok++;good++}
   for(const b of bad)if(b.a==a){v.err++;(v.w[b.j]||={w:b.w,n:0}).n++}}
@@ -81,12 +83,12 @@ function match(exp,heard,i){const res={};for(const h of heard){for(let j=i;j<Mat
 function stopAll(){if(rec){const r=rec;rec=null;r.onresult=null;r.stop()}finish();if(au){au.pause();au=null}}
 function recite(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(rec){stopAll();return render()}stopAll();if(!R)return say(t('nomic'));
  hide=true;render();ac||=new(window.AudioContext||window.webkitAudioContext)();ac.resume();const els=[...document.querySelectorAll('.w')],exp=els.map(e=>norm(e.textContent));els.forEach(e=>e.classList.remove('ok','miss','show','f'));
- let pos=0,end=0;const told=new Set();ses={s:cur,els};rec=new R();rec.lang='ar-SA';rec.continuous=true;rec.interimResults=true;
- rec.onresult=e=>{const heard=[...e.results].map(r=>r[0].transcript).join(' ').split(/\s+/).map(norm).filter(Boolean);const[res,i]=match(exp,heard,pos);end=i;
+ let pos=0,end=0;const told=new Set();ses={s:cur,els,heard:[]};let seg=0;rec=new R();rec.lang='ar-SA';rec.continuous=true;rec.interimResults=true;
+ rec.onresult=e=>{if(ses?.heard)ses.heard[seg]=[...e.results].map(r=>r[0].transcript).join(' ');const heard=[...e.results].map(r=>r[0].transcript).join(' ').split(/\s+/).map(norm).filter(Boolean);const[res,i]=match(exp,heard,pos);end=i;
   els.forEach((el,k)=>{if(k<pos||el.classList.contains('f'))return;el.classList.remove('ok','miss');if(res[k])el.classList.add(res[k])});
   if(els.some((el,k)=>el.classList.contains('miss')&&!told.has(k)&&told.add(k)))beep();if(res[i-1])els[i-1].scrollIntoView({block:'center'})};
  rec.onerror=e=>{if(e.error!=='no-speech'){rec=null;finish();render();say(t('nomic'))}};
- rec.onend=()=>{if(rec){pos=Math.max(pos,end);try{rec.start()}catch{rec=null;finish();render()}}};
+ rec.onend=()=>{if(rec){seg++;pos=Math.max(pos,end);try{rec.start()}catch{rec=null;finish();render()}}};
  rec.start();$('#mic').textContent=t('stop');$('#mic').classList.add('on');say(t('listen'))}
 function play(){if(au){stopAll();return render()}stopAll();render();let a=from,n=0;const p=x=>String(x).padStart(3,'0');au=new Audio();
  const go=()=>{au.src=`https://everyayah.com/data/${D.reciter||REC[0][0]}/${p(cur+1)}${p(a+1)}.mp3`;au.play().catch(()=>say(t('noaud')))};
