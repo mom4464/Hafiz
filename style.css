@@ -8,7 +8,7 @@ input,select{width:100%}h1{font-size:1.4rem;color:var(--g)}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.row>*{flex:1}
 .s[hidden]{display:none}.s{display:flex;justify-content:space-between;width:100%;border-width:0 0 1px;border-radius:0;background:none}
 small{color:var(--mute)}
-.q{font:1.75rem/2.6 'Amiri Quran',serif;direction:rtl;text-align:justify}
+.q{font-family:QF,serif;font-size:var(--fs,28px);line-height:2.5;direction:rtl;text-align:start;overflow-wrap:anywhere}
 .w{cursor:pointer}.hide .w:not(.ok):not(.show):not(.miss){color:transparent;border-bottom:2px dotted var(--mute)}
 .ok{color:var(--g)}.miss{color:var(--bad)}
 .a{color:var(--au);border:0;background:none;padding:0 6px;font:1.1rem sans-serif}.a.done{background:var(--au);color:var(--bg)}
@@ -17,3 +17,5 @@ nav{bottom:0;padding-bottom:calc(env(safe-area-inset-bottom) + 6px)}
 #bar{bottom:calc(env(safe-area-inset-bottom) + 59px)}nav button,#bar button{flex:1;padding:6px}
 nav button{font-size:.85rem}.flash{animation:f .6s}@keyframes f{30%{background:var(--bad)}}
 #ov{position:fixed;inset:0;z-index:9;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px)}
+@font-face{font-family:QF;src:url(quran.woff2) format('woff2')}
+body{touch-action:pan-x pan-y}.hit{text-align:start;margin:4px 0}#tf{white-space:pre-line}select{margin:4px 0}
