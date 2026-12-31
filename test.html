@@ -3,26 +3,41 @@
 <title>اختبار النموذج</title>
 <style>:root{color-scheme:light dark}body{font:17px system-ui;padding:calc(16px + env(safe-area-inset-top)) 16px}button{font:inherit;padding:14px;width:100%;margin:6px 0}pre{direction:ltr;text-align:left;white-space:pre-wrap;font-size:12px}</style>
 <h3>اختبار النموذج / Model test</h3>
-<p>ينزّل حوالي 20 ميجا (ويفضّل Wi-Fi). Downloads about 20 MB.</p>
-<button id="go">ابدأ / Start</button><button id="cp">انسخ النتيجة / Copy result</button><pre id="out"></pre>
+<p>اضغط سجّل، اقرأ سورة الإخلاص بالترتيل، ثم اضغط إيقاف. أول مرة ينزّل حوالي 40 ميجا.<br>Record Surah Al-Ikhlas, then stop. First run downloads about 40 MB.</p>
+<button id="go">🎙 سجّل / Record</button><button id="cp">انسخ النتيجة / Copy result</button><pre id="out"></pre>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.min.js"></script>
 <script>
-const out=document.getElementById('out'),log=s=>out.textContent+=s+'\n',R='Itsmurat/Nur-Quran-listen-tiny';
-document.getElementById('cp').onclick=()=>navigator.clipboard.writeText(out.textContent);
-document.getElementById('go').onclick=async e=>{e.target.disabled=true;out.textContent='';try{
-const info=await(await fetch('https://huggingface.co/api/models/'+R)).json(),files=info.siblings.map(f=>f.rfilename);
-log('FILES: '+files.join(', '));
-const onnx=files.filter(f=>f.endsWith('.onnx')),name=onnx.find(f=>/int8/i.test(f))||onnx[0];
-const url=f=>`https://huggingface.co/${R}/resolve/main/${f}`;
-const tk=files.find(f=>f.endsWith('tokens.txt'));if(tk)log('TOKENS:\n'+await(await fetch(url(tk))).text());
-log('downloading '+name);let t=performance.now();
-const res=await fetch(url(name));if(!res.ok)throw Error('HTTP '+res.status);const buf=await res.arrayBuffer();
-log(`bytes ${buf.byteLength}, ${Math.round(performance.now()-t)} ms`);
+const $=i=>document.getElementById(i),out=$('out'),log=t=>out.textContent+=t+'\n';
+const B='https://huggingface.co/Itsmurat/Nur-Quran-listen-tiny/resolve/main/';
+const MODELS=['Nur-Quran-listen-tiny-stretch.int8.onnx','nur-listen-tiny-stretch-v2.int8.onnx'];
 ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';ort.env.wasm.numThreads=1;
-const s=await ort.InferenceSession.create(buf);
-log('INPUTS: '+JSON.stringify(s.inputMetadata));log('OUTPUTS: '+JSON.stringify(s.outputMetadata));
-const feed={};for(const m of s.inputMetadata){const d=m.shape.map(v=>typeof v==='number'?v:1),n=d.reduce((a,b)=>a*b,1);
-const T={float32:Float32Array,int64:BigInt64Array,int32:Int32Array,bool:Uint8Array}[m.type];feed[m.name]=new ort.Tensor(m.type,new T(n),d)}
-t=performance.now();await s.run(feed);log(`RUN OK ${Math.round(performance.now()-t)} ms (chunk = 320 ms)`);
-}catch(err){log('ERROR: '+err.message)}e.target.disabled=false};
+$('cp').onclick=()=>navigator.clipboard.writeText(out.textContent);
+// Kaldi-style 80-band fbank, 16 kHz
+const mel=f=>1127*Math.log(1+f/700),lo=mel(20),step=(mel(7600)-lo)/81;
+const W=Array.from({length:400},(_,i)=>Math.pow(.5-.5*Math.cos(2*Math.PI*i/399),.85));
+const F=Array.from({length:80},(_,m)=>{const r=[];for(let k=0;k<256;k++){const v=mel(k*31.25),u=(v-lo)/step-m,w=u<=1?u:2-u;if(w>0)r.push([k,w])}return r});
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j|=b;if(i<j)[re[i],re[j]]=[re[j],re[i]]}
+for(let l=2;l<=n;l*=2)for(let i=0;i<n;i+=l)for(let k=0;k<l/2;k++){const a=-2*Math.PI*k/l,c=Math.cos(a),d=Math.sin(a),p=i+k,q=p+l/2,x=re[q]*c-im[q]*d,y=re[q]*d+im[q]*c;re[q]=re[p]-x;im[q]=im[p]-y;re[p]+=x;im[p]+=y}}
+function fbank(pcm,scale){const n=1+Math.floor((pcm.length-400)/160),X=new Float32Array(n*80);
+for(let t=0;t<n;t++){const f=Array.from(pcm.subarray(t*160,t*160+400),v=>v*scale),mean=f.reduce((a,b)=>a+b)/400,re=new Float64Array(512),im=new Float64Array(512);
+for(let i=399;i>=0;i--){const x=f[i]-mean,prev=f[Math.max(i-1,0)]-mean;re[i]=(x-.97*prev)*W[i]}
+fft(re,im);for(let m=0;m<80;m++){let e=0;for(const[k,w]of F[m])e+=w*(re[k]*re[k]+im[k]*im[k]);X[t*80+m]=Math.log(Math.max(e,1.19e-7))}}
+return new ort.Tensor('float32',X,[1,n,80])}
+let tokens,sessions,rec;
+async function get(f){const r=await fetch(B+f);if(!r.ok)throw Error(f+' HTTP '+r.status);return r}
+async function analyse(blob){
+const ac=new AudioContext(),a=await ac.decodeAudioData(await blob.arrayBuffer());ac.close();
+const off=new OfflineAudioContext(1,Math.ceil(a.duration*16000),16000),src=off.createBufferSource();src.buffer=a;src.connect(off.destination);src.start();
+const pcm=(await off.startRendering()).getChannelData(0);log(`audio ${a.duration.toFixed(1)} s`);
+if(!sessions){log('downloading…');tokens=(await(await get('tokens.txt')).text()).trim().split('\n').map(l=>l.split(' ')[0]);
+const list=[];for(const m of MODELS)list.push(await ort.InferenceSession.create(await(await get(m)).arrayBuffer()));sessions=list}
+for(let i=0;i<sessions.length;i++)for(const[label,scale]of[['A',1],['B',32768]]){
+const t=performance.now(),y=(await sessions[i].run({x:fbank(pcm,scale)})).log_probs;let prev=0,text='';
+for(let r=0;r<y.data.length;r+=43){let best=0;for(let c=1;c<43;c++)if(y.data[r+c]>y.data[r+best])best=c;if(best&&best!==prev)text+=tokens[best];prev=best}
+log(`model ${i+1}${label} (${Math.round(performance.now()-t)} ms):\n${text}\n`)}}
+$('go').onclick=async()=>{const btn=$('go');if(rec){rec.stop();rec=null;return}
+try{const s=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[],r=new MediaRecorder(s);out.textContent='';
+r.ondataavailable=e=>parts.push(e.data);
+r.onstop=async()=>{s.getTracks().forEach(t=>t.stop());btn.disabled=true;try{await analyse(new Blob(parts,{type:r.mimeType}))}catch(e){log('ERROR: '+e.message)}btn.disabled=false;btn.textContent='🎙 سجّل / Record'};
+r.start();rec=r;btn.textContent='■ إيقاف / Stop'}catch(e){log('ERROR: '+e.message)}};
 </script></html>
