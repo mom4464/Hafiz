@@ -19,3 +19,4 @@ nav button{font-size:.85rem}.flash{animation:f .6s}@keyframes f{30%{background:v
 #ov{position:fixed;inset:0;z-index:9;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px)}
 @font-face{font-family:QF;src:url(quran.woff2) format('woff2')}
 body{touch-action:pan-x pan-y}.hit{text-align:start;margin:4px 0}#tf{white-space:pre-line}select{margin:4px 0}
+#tf,#wm{font-size:calc(var(--fs,28px)*.75);line-height:2.1;white-space:pre-line;overflow-wrap:anywhere}button:disabled{opacity:.4}
