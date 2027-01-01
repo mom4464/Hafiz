@@ -71,16 +71,20 @@ async function capture(onData){const ctx=context();try{if(navigator.audioSession
  return()=>{node.port.onmessage=null;src.disconnect();node.disconnect();stream.getTracks().forEach(t=>t.stop());try{if(navigator.audioSession)navigator.audioSession.type='auto'}catch{}}}
 function dropBoth(){if(both){both.off();both=null}}
 const bareL=x=>x.replace(/[\u064E-\u0650]/g,'').replace(/(.)\1+/g,'$1');
+// long recitations: finished stretches are read once and kept, only the last few seconds are read again
+function quietest(p,from,to,rate){const w=Math.round(rate*.2);let best=to,low=Infinity;for(let i=from;i+w<=to;i+=w){let e=0;for(let j=i;j<i+w;j+=8)e+=p[j]*p[j];if(e<low){low=e;best=i+(w>>1)}}return best}
+async function longHear(st,pcm,rate){while(pcm.length-st.done>14*rate){const cut=quietest(pcm,st.done+8*rate,st.done+13*rate,rate);st.text+=await hear(pcm.subarray(st.done,cut),rate);st.done=cut;await new Promise(ok=>setTimeout(ok,30))}
+ const tail=pcm.subarray(st.done);return st.text+(tail.length>rate*.3?await hear(tail,rate):'')}
 // orange = only the first engine says wrong; the model then turns it red or normal
 function paint(c){c.x.els.forEach(e=>{if(e.classList.contains('f'))return;const v=e.dataset.v,m=e.dataset.m;
  const now=m==='miss'||(m==='bad'&&v==='miss')?'miss':m==='ok'||v==='ok'?'ok':v==='miss'?'maybe':'';
  e.classList.remove('ok','miss','maybe');if(now)e.classList.add(now);
  if(now==='miss')e.dataset.why=(e.dataset.slip||e.dataset.s||why(''))+(!e.dataset.slip&&e.dataset.hr?tx(' | النموذج سمع: ',' | model heard: ')+e.dataset.hr:'')})}
 async function analyze(c,final){const blob=c.mr&&new Blob(c.chunks,{type:c.mr.mimeType});if(!blob?.size){if(final)throw new Error(tx('لم يصل صوت إلى النموذج','No audio reached the model'));return}
- await load();const a=await context().decodeAudioData(await blob.arrayBuffer()),pcm=a.getChannelData(0);
+ await load();const a=await new OfflineAudioContext(1,1,16000).decodeAudioData(await blob.arrayBuffer()),pcm=a.getChannelData(0);
  let peak=0;for(let i=0;i<pcm.length;i+=16)peak=Math.max(peak,Math.abs(pcm[i]));
  if(peak<.005){if(final)throw new Error(tx('لم يصل صوت إلى النموذج','No audio reached the model'));return}
- const els=c.x.els,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),t1=Date.now(),heard=await hear(pcm,a.sampleRate);
+ const els=c.x.els,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),t1=Date.now(),heard=await longHear(c.long,pcm,a.sampleRate);
  judge(words,P[c.x.s],heard);note(`${final?'final':'live'} check: ${(pcm.length/a.sampleRate).toFixed(1)}s audio in ${((Date.now()-t1)/1000).toFixed(1)}s`);
  if(ses!==c.x||!els[0].isConnected)return;
  const info=judge.info;let reach=-1;info.hr.forEach((h,k)=>{if(h)reach=k});
@@ -95,6 +99,7 @@ async function analyze(c,final){const blob=c.mr&&new Blob(c.chunks,{type:c.mr.mi
   if(slip){e.dataset.slip=tx('خطأ حركة. المتوقع: ','Vowel mistake. Expected: ')+ex+tx('، وسمعت: ',', heard: ')+hr;log.push(`vowel ${e.dataset.p} ${e.textContent} | expected ${ex} | heard ${hr}`)}
   else if(e.dataset.v==='miss')log.push(`${m==='ok'?'rescued':'both wrong'} ${e.dataset.p} ${e.textContent} | ${hr}`)});
  c.prev=bad;c.log=log;paint(c);
+ if(!final)localStorage.setItem('dbg','live trace (stays if the app closes):\n'+trace.slice(-40).join('\n'));
  els.forEach((e,k)=>{if(e.classList.contains('miss')&&!c.told.has(k)){c.told.add(k);c.loud=true}});
  if(c.loud){c.loud=false;oldBeep()}}
 const oldBeep=beep;beep=function(){if(!both)oldBeep()}; // in combined mode only a confirmed mistake beeps
@@ -110,7 +115,7 @@ if(both){const c=both,r=rec;both=null;rec=null;r.onresult=null;r.stop();clearInt
  return dump()}
 context(); // must happen inside the tap
 stopAll();trace=[];t0=Date.now();note('start (recorder)');oldRecite();if(!rec){note('recognition did not start');return dump()}
-const chunks=[],c=both={x:ses,chunks,prev:[],told:new Set(),bytes:0,off(){this.dead=true;clearInterval(this.timer);if(this.mr&&this.mr.state!=='inactive')this.mr.stop();this.stream?.getTracks().forEach(t=>t.stop())}};
+const chunks=[],c=both={x:ses,long:{done:0,text:''},chunks,prev:[],told:new Set(),bytes:0,off(){this.dead=true;clearInterval(this.timer);if(this.mr&&this.mr.state!=='inactive')this.mr.stop();this.stream?.getTracks().forEach(t=>t.stop())}};
 rec.addEventListener?.('error',e=>{note('recognition error: '+e.error);if(e.error!=='no-speech'){if(both===c)dropBoth();setTimeout(dump)}});
 const safari=rec.onresult;rec.onresult=ev=>{const els=c.x.els;
  els.forEach(e=>{e.classList.remove('ok','miss','maybe');if(e.dataset.v)e.classList.add(e.dataset.v)});safari(ev);
@@ -138,7 +143,7 @@ let stop=null,opened=false;const rec2={stopped:false,dead:false,close(){this.dea
 try{cur2=rec2;const parts=[];let len=0;
 stop=await capture(d=>{if(!rec2.stopped){parts.push(d);len+=d.length}});opened=true;
 if(rec2.dead)return rec2.off();
-hide=true;render();const els=[...document.querySelectorAll('.w')],sura=cur,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),told=new Set(),flags=[];let prev=[];
+hide=true;render();const els=[...document.querySelectorAll('.w')],sura=cur,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),told=new Set(),flags=[];let prev=[];const long={done:0,text:''};
 els.forEach(e=>e.classList.remove('ok','miss','show','f'));button(true);
 say(tx('جارٍ تجهيز النموذج… ','Preparing the model… '));await load();
 if(!rec2.dead&&!rec2.stopped)say(tx('اقرأ الآن، تظهر الكلمات أثناء قراءتك','Recite now, words appear as you go'));
@@ -146,7 +151,7 @@ let done=0;
 while(!rec2.dead){
 const last=rec2.stopped;if(last)rec2.off();
 if(len-done>ctx.sampleRate*(last?0:1)){done=len;const pcm=new Float32Array(len);let p=0;for(const c of parts){pcm.set(c,p);p+=c.length}
-const heard=await hear(pcm,ctx.sampleRate),res=judge(words,P[sura],heard),info=judge.info;
+const heard=await longHear(long,pcm,ctx.sampleRate),res=judge(words,P[sura],heard),info=judge.info;
 if(rec2.dead||!els[0]?.isConnected)break;
 let reach=-1;res.forEach((r,k)=>{if(r)reach=k});
 let fresh=false,shown=-1;els.forEach((e,k)=>{if(e.classList.contains('f'))return;
