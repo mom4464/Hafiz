@@ -79,7 +79,8 @@ async function longHear(st,pcm,rate){while(pcm.length-st.done>14*rate){const cut
 function paint(c){c.x.els.forEach(e=>{if(e.classList.contains('f'))return;const v=e.dataset.v,m=e.dataset.m;
  const now=m==='miss'||(m==='bad'&&v==='miss')?'miss':m==='ok'||v==='ok'?'ok':v==='miss'?'maybe':'';
  e.classList.remove('ok','miss','maybe');if(now)e.classList.add(now);
- if(now==='miss')e.dataset.why=(e.dataset.slip||e.dataset.s||why(''))+(!e.dataset.slip&&e.dataset.hr?tx(' | النموذج سمع: ',' | model heard: ')+e.dataset.hr:'')})}
+ if(now==='miss')e.dataset.sim=e.dataset.slip?'v':e.dataset.ms??e.dataset.ss??0;
+ if(now==='miss')e.dataset.why=(e.dataset.slip||e.dataset.s||why(''))+(!e.dataset.slip&&e.dataset.hr?tx(' | النموذج سمع: ',' | model heard: ')+e.dataset.hr:'')});soften(c.x.els)}
 async function analyze(c,final){const blob=c.mr&&new Blob(c.chunks,{type:c.mr.mimeType});if(!blob?.size){if(final)throw new Error(tx('لم يصل صوت إلى النموذج','No audio reached the model'));return}
  await load();const a=await new OfflineAudioContext(1,1,16000).decodeAudioData(await blob.arrayBuffer()),pcm=a.getChannelData(0);
  let peak=0;for(let i=0;i<pcm.length;i+=16)peak=Math.max(peak,Math.abs(pcm[i]));
@@ -89,9 +90,9 @@ async function analyze(c,final){const blob=c.mr&&new Blob(c.chunks,{type:c.mr.mi
  if(ses!==c.x||!els[0].isConnected)return;
  const info=judge.info;let reach=-1;info.hr.forEach((h,k)=>{if(h)reach=k});
  const log=[],bad=[];c.heard=heard;
- els.forEach((e,k)=>{const ex=info.ex[k],hr=info.hr[k];delete e.dataset.m;delete e.dataset.slip;delete e.dataset.hr;
+ els.forEach((e,k)=>{const ex=info.ex[k],hr=info.hr[k];delete e.dataset.m;delete e.dataset.slip;delete e.dataset.hr;delete e.dataset.ms;
   if(!hr||(!final&&k>reach-2))return; // the newest words may still be half spoken
-  e.dataset.hr=hr;
+  e.dataset.hr=hr;e.dataset.ms=alike(bareL(ex),bareL(hr));
   const slip=vowelSlip(ex,hr,words[k+1]?.aya!==words[k].aya),good=bareL(hr)===bareL(ex)||(info.err[k]||0)<1||(ex.length>=4&&info.err[k]<=1);
   let m=slip?'miss':good?'ok':'bad';
   if(m!=='ok'){bad[k]=m;if(!final&&c.prev[k]!==m)return} // red needs two checks in a row
@@ -100,7 +101,7 @@ async function analyze(c,final){const blob=c.mr&&new Blob(c.chunks,{type:c.mr.mi
   else if(e.dataset.v==='miss')log.push(`${m==='ok'?'rescued':'both wrong'} ${e.dataset.p} ${e.textContent} | ${hr}`)});
  c.prev=bad;c.log=log;paint(c);
  if(!final)localStorage.setItem('dbg','live trace (stays if the app closes):\n'+trace.slice(-40).join('\n'));
- els.forEach((e,k)=>{if(e.classList.contains('miss')&&!c.told.has(k)){c.told.add(k);c.loud=true}});
+ els.forEach((e,k)=>{if(e.classList.contains('miss')&&!e.classList.contains('near')&&!c.told.has(k)){c.told.add(k);c.loud=true}});
  if(c.loud){c.loud=false;oldBeep()}}
 const oldBeep=beep;beep=function(){if(!both)oldBeep()}; // in combined mode only a confirmed mistake beeps
 const oldFinish=finish;finish=function(){ses?.els.forEach(e=>{if(e.classList.contains('maybe'))e.classList.replace('maybe','miss')});oldFinish()};
@@ -119,7 +120,7 @@ const chunks=[],c=both={x:ses,long:{done:0,text:''},chunks,prev:[],told:new Set(
 rec.addEventListener?.('error',e=>{note('recognition error: '+e.error);if(e.error!=='no-speech'){if(both===c)dropBoth();setTimeout(dump)}});
 const safari=rec.onresult;rec.onresult=ev=>{const els=c.x.els;
  els.forEach(e=>{e.classList.remove('ok','miss','maybe');if(e.dataset.v)e.classList.add(e.dataset.v)});safari(ev);
- els.forEach(e=>{const v=e.classList.contains('miss')?'miss':e.classList.contains('ok')?'ok':'';if(v)e.dataset.v=v;else delete e.dataset.v;if(v==='miss')e.dataset.s=e.dataset.why});paint(c)};
+ els.forEach(e=>{const v=e.classList.contains('miss')?'miss':e.classList.contains('ok')?'ok':'';if(v)e.dataset.v=v;else delete e.dataset.v;if(v==='miss'){e.dataset.s=e.dataset.why;e.dataset.ss=e.dataset.sim}});paint(c)};
 load().then(()=>note('model loaded'),e=>note('model failed: '+e.message));
 try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
  if(c.dead)return stream.getTracks().forEach(t=>t.stop());
@@ -156,7 +157,7 @@ if(rec2.dead||!els[0]?.isConnected)break;
 let reach=-1;res.forEach((r,k)=>{if(r)reach=k});
 let fresh=false,shown=-1;els.forEach((e,k)=>{if(e.classList.contains('f'))return;
 const r=res[k]==='miss'&&!last&&(k>reach-2||prev[k]!=='miss')?'':res[k]; // wait for two passes before flagging
-e.classList.remove('ok','miss');if(r==='miss')e.dataset.why=info.hr[k]?tx('سمعت: ','Heard: ')+info.hr[k]+tx('، المتوقع: ',', expected: ')+info.ex[k]:why('');if(r){e.classList.add(r);shown=k}if(r==='miss'&&!told.has(k)){told.add(k);fresh=true;flags.push(`${e.dataset.p} ${e.textContent} | heard then: ${info.hr[k]}`)}});prev=res;
+e.classList.remove('ok','miss');if(r==='miss')e.dataset.why=info.hr[k]?tx('سمعت: ','Heard: ')+info.hr[k]+tx('، المتوقع: ',', expected: ')+info.ex[k]:why('');if(r){e.classList.add(r);shown=k}if(r==='miss')e.dataset.sim=!info.hr[k]?0:bareL(info.hr[k])===bareL(info.ex[k])?'v':alike(bareL(info.ex[k]),bareL(info.hr[k]));soften([e]);if(r==='miss'&&!e.classList.contains('near')&&!told.has(k)){told.add(k);fresh=true;flags.push(`${e.dataset.p} ${e.textContent} | heard then: ${info.hr[k]}`)}});prev=res;
 report(`nur ${strict()?'strict':'normal'}${last?' final':''}`,sura,['heard:',heard,'reference:',...[...new Set(words.map(w=>w.aya))].map(a=>`${a}: ${P[sura][a]}`),'words (ayah:word | original | expected | heard | errors | verdict):',...els.map((e,k)=>`${e.dataset.p} | ${e.textContent} | ${info.ex[k]} | ${info.hr[k]} | ${(info.err[k]||0).toFixed(1)} | ${verdict(e)}`),'flagged while reciting:',...flags]);
 if(fresh)beep();if(shown>=0){ses={s:sura,els};els[shown].scrollIntoView({block:'center'})}}
 if(last){finish();say('');break}

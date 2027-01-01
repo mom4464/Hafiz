@@ -46,16 +46,28 @@ function beep(){const m=$('#m');m.classList.remove('flash');m.offsetWidth;m.clas
 let last=null;
 function forgive(i,btn){const b=last?.bad[i];if(!b||b.done)return;b.done=true;btn.className='';btn.disabled=true;
  const S=stats(),v=S.a[last.s+':'+b.a];if(v){v.err=Math.max(0,v.err-1);if(v.w[b.j]&&--v.w[b.j].n<1)delete v.w[b.j];
-  if(last.by[b.a].every(e=>e.matches('.ok,.f')||last.bad.some(z=>z.done&&e.dataset.p===z.a+':'+z.j)))v.ok++}
+  b.e.dataset.done='1';if(last.by[b.a].every(fine))v.ok++}
  if(--last.left===0)S.clean++;changed()}
-const verdict=e=>e.classList.contains('miss')?'خطأ':e.classList.contains('ok')?'صح':'-';
+const verdict=e=>e.classList.contains('near')&&e.classList.contains('miss')?'غير مؤكد':e.classList.contains('miss')?'خطأ':e.classList.contains('ok')?'صح':'-';
 function report(mode,s,body){localStorage.setItem('dbg',[`Hafiz debug | ${mode} | ${new Date().toISOString()}`,`sura ${s+1}`,navigator.userAgent,...body].join('\n'))}
-function finish(){const x=ses;ses=null;if(x?.heard)report('safari',x.s,['heard:',...x.heard,'words (ayah:word | original | expected | verdict):',...x.els.map(e=>`${e.dataset.p} | ${e.textContent} | ${norm(e.textContent)} | ${verdict(e)}`)]);if(!x||!x.els.some(e=>e.matches('.ok,.f,.miss')))return;
- const S=stats(),by={},bad=[];x.els.forEach(e=>{const[a,j]=e.dataset.p.split(':').map(Number);(by[a]||=[]).push(e);if(e.classList.contains('miss'))bad.push({a,j,w:e.textContent,why:e.dataset.why||''})});
+// how alike two words are, 0 to 1
+function alike(a,b){if(!a||!b)return 0;let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const q=[i];for(let j=1;j<=b.length;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=q}return 1-p[b.length]/Math.max(a.length,b.length)}
+const spell=w=>w.replace(/\u0670/g,'ا').replace(/[^\u0621-\u064A\u0671]/g,'').replace(/[أإآٱ]/g,'ا'); // keeps long alefs, so short words compare fairly
+const unsure=e=>e.dataset.sim==='v'?D.sens==='low':+(e.dataset.sim||0)>=({low:.5,high:2}[D.sens]||.7);
+const soften=els=>els.forEach(e=>e.classList.toggle('near',e.classList.contains('miss')&&unsure(e)));
+const fine=e=>e.matches('.ok,.f')||e.dataset.done==='1';
+Object.assign(T.ar,{sens:'حساسية الأخطاء',slow:'متساهل',smid:'متوسط',shigh:'صارم',doubt:'كلمات غير مؤكدة (لم تُحسب بعد)',right:'✓ صحيحة',wrong:'✗ خطأ'});
+Object.assign(T.en,{sens:'Mistake sensitivity',slow:'Lenient',smid:'Medium',shigh:'Strict',doubt:'Unsure words (not counted yet)',right:'✓ Correct',wrong:'✗ Mistake'});
+function decide(i,right,btn){const b=last?.soft[i];if(!b||b.done)return;b.done=true;btn.parentElement.querySelectorAll('button').forEach(x=>x.disabled=true);btn.classList.add('on');
+ const S=stats(),v=S.a[last.s+':'+b.a];if(!v)return;
+ if(right){b.e.dataset.done='1';b.e.classList.remove('miss','near');b.e.classList.add('ok');if(last.by[b.a].every(fine))v.ok++}
+ else{b.e.classList.remove('near');v.err++;(v.w[b.j]||={w:b.w,n:0}).n++;if(last.left++===0)S.clean--}changed()}
+function finish(){const x=ses;if(x)soften(x.els);ses=null;if(x?.heard)report('safari',x.s,['heard:',...x.heard,'words (ayah:word | original | expected | verdict):',...x.els.map(e=>`${e.dataset.p} | ${e.textContent} | ${norm(e.textContent)} | ${verdict(e)}`)]);if(!x||!x.els.some(e=>e.matches('.ok,.f,.miss')))return;
+ const S=stats(),by={},bad=[],soft=[];x.els.forEach(e=>{const[a,j]=e.dataset.p.split(':').map(Number);(by[a]||=[]).push(e);if(e.classList.contains('miss'))(e.classList.contains('near')?soft:bad).push({a,j,e,w:e.textContent,why:e.dataset.why||''})});
  let good=0;for(const a in by){if(!by[a].some(e=>e.matches('.ok,.f,.miss')))continue;const v=S.a[x.s+':'+a]||={ok:0,err:0,w:{}};if(by[a].every(e=>e.matches('.ok,.f'))){v.ok++;good++}
   for(const b of bad)if(b.a==a){v.err++;(v.w[b.j]||={w:b.w,n:0}).n++}}
- S.n++;if(!bad.length)S.clean++;changed();last={s:x.s,bad,left:bad.length,by};
- const d=document.createElement('div');d.id='ov';d.innerHTML=`<div><h1>${t('sum')}</h1><p>${t('errs')}: <b>${bad.length}</b><br>${t('okn')} (${t('ay')}): <b>${good}</b></p>`+(bad.length?`<p><small>${t('fixtip')}</small></p>`+bad.map((b,i)=>`<p>${Q[x.s][0]}، ${t('ay')} ${b.a+1}، ${t('word')} ${b.j+1}: <button class="miss" data-fx="${i}">${b.w}</button><br><small>${b.why}</small></p>`).join(''):good?`<p>${t('none0')}</p>`:'')+`<button id="close">${t('close')}</button></div>`;document.body.append(d)}
+ S.n++;if(!bad.length)S.clean++;changed();last={s:x.s,bad,soft,left:bad.length,by};
+ const d=document.createElement('div');d.id='ov';d.innerHTML=`<div><h1>${t('sum')}</h1><p>${t('errs')}: <b>${bad.length}</b><br>${t('okn')} (${t('ay')}): <b>${good}</b></p>`+(bad.length?`<p><small>${t('fixtip')}</small></p>`+bad.map((b,i)=>`<p>${Q[x.s][0]}، ${t('ay')} ${b.a+1}، ${t('word')} ${b.j+1}: <button class="miss" data-fx="${i}">${b.w}</button><br><small>${b.why}</small></p>`).join(''):good&&!soft.length?`<p>${t('none0')}</p>`:'')+(soft.length?`<h3>${t('doubt')}</h3>`+soft.map((b,i)=>`<p>${Q[x.s][0]}، ${t('ay')} ${b.a+1}: <b style="color:#d9801f">${b.w}</b><br><small>${b.why}</small><span class="row"><button data-su="${i}" data-ok="1">${t('right')}</button><button data-su="${i}">${t('wrong')}</button></span></p>`).join(''):'')+`<button id="close">${t('close')}</button></div>`;document.body.append(d)}
 function statPage(){const S=stats(),l=Object.entries(S.a),sum=k=>l.reduce((n,[,v])=>n+v[k],0);
  return`<h1>${t('stat')}</h1><p>${t('sess')}: <b>${S.n}</b><br>${t('clean')}: <b>${S.clean}</b><br>${t('errs')}: <b>${sum('err')}</b><br>${t('okn')} (${t('ay')}): <b>${sum('ok')}</b></p>`+(l.length?l.sort((a,b)=>b[1].err-a[1].err).map(([k,v])=>{const[s,a]=k.split(':').map(Number);return`<p><button data-go="${k}">${Q[s][0]}، ${t('ay')} ${a+1} ↗</button><br><small>${t('errs')}: ${v.err} | ${t('okn')}: ${v.ok}</small><br>${Object.entries(v.w).map(([j,w])=>`<span class="miss">${w.w}</span> <small>(${t('word')} ${+j+1}) ×${w.n}</small>`).join('، ')}</p>`}).join(''):`<p>${t('nodata')}</p>`)}
 const H={ar:['في GitHub أنشئ مستودعاً عاماً (Public).','فك الضغط في تطبيق الملفات، ثم Add file ← Upload files وارفع كل الملفات.','Settings ← Pages ← Deploy from a branch ← main ← / (root).','افتح https://USERNAME.github.io/REPO/ في Safari، ثم مشاركة ← إضافة إلى الشاشة الرئيسية.','للتسميع: الإعدادات ← عام ← لوحة المفاتيح ← تفعيل الإملاء، واسمح بالميكروفون. التعرف تقريبي ولا يفحص التجويد أو التشكيل. اقرأ بتمهل متصل في مكان هادئ. اضغط مطولاً على كلمة لمعناها، واضغط الكلمة الحمراء لإلغاء الخطأ. كبّر الخط وصغّره بإصبعين.','للمزامنة: GitHub ← Settings ← Developer settings ← Personal access tokens ← Tokens (classic)، اختر gist فقط، والصق الرمز في الإعدادات.','صدّر نسخة احتياطية دورياً. حذف أيقونة التطبيق قد يمحو البيانات.'],
@@ -89,8 +101,8 @@ function recite(){const R=window.SpeechRecognition||window.webkitSpeechRecogniti
  hide=true;render();ac||=new(window.AudioContext||window.webkitAudioContext)();ac.resume();const els=[...document.querySelectorAll('.w')],exp=els.map(e=>norm(e.textContent));els.forEach(e=>e.classList.remove('ok','miss','show','f'));
  let pos=0,end=0;const told=new Set();ses={s:cur,els,heard:[]};let seg=0;rec=new R();rec.lang='ar-SA';rec.continuous=true;rec.interimResults=true;
  rec.onresult=e=>{if(ses?.heard)ses.heard[seg]=[...e.results].map(r=>r[0].transcript).join(' ');const heard=[...e.results].map(r=>r[0].transcript).join(' ').split(/\s+/).filter(w=>norm(w));const[res,i,got]=match(exp,heard.map(norm),pos,heard);end=i;
-  els.forEach((el,k)=>{if(k<pos||el.classList.contains('f'))return;el.classList.remove('ok','miss');if(res[k])el.classList.add(res[k]);if(res[k]==='miss')el.dataset.why=why(got[k])});
-  if(els.some((el,k)=>el.classList.contains('miss')&&!told.has(k)&&told.add(k)))beep();if(res[i-1])els[i-1].scrollIntoView({block:'center'})};
+  els.forEach((el,k)=>{if(k<pos||el.classList.contains('f'))return;el.classList.remove('ok','miss');if(res[k])el.classList.add(res[k]);if(res[k]==='miss'){el.dataset.why=why(got[k]);el.dataset.sim=Math.max(0,...(got[k]||'').split(' ').map(g=>alike(spell(el.textContent),spell(g))))}});
+  soften(els);if(els.some((el,k)=>el.classList.contains('miss')&&!el.classList.contains('near')&&!told.has(k)&&told.add(k)))beep();if(res[i-1])els[i-1].scrollIntoView({block:'center'})};
  rec.onerror=e=>{if(e.error!=='no-speech'){rec=null;finish();render();say(t('nomic'))}};
  rec.onend=()=>{if(rec){seg++;pos=Math.max(pos,end);try{rec.start()}catch{rec=null;finish();render()}}};
  rec.start();$('#mic').textContent=t('stop');$('#mic').classList.add('on');say(t('listen'))}
@@ -107,7 +119,7 @@ function render(){document.documentElement.lang=D.lang;document.documentElement.
   h+=`</div><div id="bar"><button id="hide" class="${hide?'on':''}">${t('hide')}</button><button id="play">${t('play')}</button><button id="mic">${t('mic')}</button></div>`}
  else if(tab==='rev'){const due=Object.entries(D.ayat).filter(([,v])=>v.due<=Date.now());h=`<h1>${t('rev')} (${due.length})</h1>`+(due.length?due.slice(0,20).map(([k])=>{const[s,a]=k.split(':').map(Number);return`<p><button data-go="${k}">${Q[s][0]} ${a+1} ↗</button></p><div class="q hide">${fix(Q[s][1][a]).split(' ').map(w=>`<span class="w">${w}</span>`).join(' ')}</div><div class="row"><button data-g="${k}">${t('good')}</button><button data-r="${k}">${t('again')}</button></div>`}).join(''):`<p>${t('none')}</p>`)}
  else if(tab==='stat')h=statPage();
- else if(tab==='set')h=`<h1>${t('set')}</h1><div class="row"><button data-l="ar">العربية</button><button data-l="en">English</button></div><div class="row"><button id="mute" class="${D.mute?'':'on'}">${t('alert')}</button></div><div class="row"><button id="exp">${t('exp')}</button><label class="file">${t('imp')}<input type="file" id="imp" accept=".json"></label></div><label>${t('tok')}<input type="password" id="tok" value="${token.replace(/"/g,'')}"></label><div class="row"><button id="savetok">${t('save')}</button></div><p><small>${t('note')}</small></p><p id="msg">${msg}</p>`;
+ else if(tab==='set')h=`<h1>${t('set')}</h1><div class="row"><button data-l="ar">العربية</button><button data-l="en">English</button></div><div class="row"><button id="mute" class="${D.mute?'':'on'}">${t('alert')}</button></div><label>${t('sens')}<select id="sens">${[['low','slow'],['mid','smid'],['high','shigh']].map(([v,k])=>`<option value="${v}" ${(D.sens||'mid')===v?'selected':''}>${t(k)}</option>`).join('')}</select></label><div class="row"><button id="exp">${t('exp')}</button><label class="file">${t('imp')}<input type="file" id="imp" accept=".json"></label></div><label>${t('tok')}<input type="password" id="tok" value="${token.replace(/"/g,'')}"></label><div class="row"><button id="savetok">${t('save')}</button></div><p><small>${t('note')}</small></p><p id="msg">${msg}</p>`;
  else h=`<h1>${t('help')}</h1><ol>${H[D.lang].map(x=>`<li>${x}</li>`).join('')}</ol><small>Text: QuranEnc via quran-json (CC BY-SA 4.0). Audio: everyayah.com. Tafsir: quranenc.com</small>`;
  $('#m').innerHTML=h;setTimeout(save);$('#n').innerHTML=['home','rev','stat','set','help'].map(k=>`<button data-t="${k}" class="${k===tab?'on':''}">${t(k)}</button>`).join('')}
 let lt=0,lp=false,lx=0,ly=0;const unpress=()=>clearTimeout(lt);
@@ -118,6 +130,7 @@ document.addEventListener('contextmenu',e=>{if(e.target.closest('.w'))e.preventD
 document.onclick=e=>{if(lp){lp=false;return}
  if($('#pop')){if(!e.target.closest('#pop'))return $('#pop').remove();if(e.target.id==='px')return $('#pop').remove()}
  const b=e.target.closest('button,.w');if(!b)return;const d=b.dataset;
+ if(d.su!==undefined)return decide(+d.su,!!d.ok,b);
  if(d.fx!==undefined)return forgive(+d.fx,b);
  if(b.classList.contains('w')){if(b.classList.contains('miss')){b.classList.remove('miss');return b.classList.add('f','show')}return b.classList.toggle('show')}
  if(d.n){$('#pop')?.remove();return sheet(+d.n)}
@@ -135,6 +148,7 @@ document.onclick=e=>{if(lp){lp=false;return}
  else if(b.id==='savetok'){token=$('#tok').value.trim();localStorage.setItem('tk',token);sync()}
  render()};
 document.onchange=async e=>{const x=e.target;if(x.id==='rep')return rep=+x.value;
+ if(x.id==='sens'){D.sens=x.value;return changed()}
  if(x.id==='src'){D.src=x.value;changed();return tafsir()}
  if(x.id==='reciter'){D.reciter=x.value;stopAll();changed();return render()}
  if(x.id==='from'||x.id==='to'){stopAll();if(x.id==='from'){from=+x.value;to=Math.max(to,from)}else{to=+x.value;from=Math.min(from,to)}render()}

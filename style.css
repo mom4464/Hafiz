@@ -23,3 +23,4 @@ body{touch-action:pan-x pan-y}.hit{text-align:start;margin:4px 0}#tf{white-space
 .w{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#pop{position:fixed;left:12px;right:12px;margin:auto;max-width:420px;max-height:45vh;overflow:auto;z-index:10;background:var(--card);border:1px solid var(--g);border-radius:14px;padding:4px 12px;box-shadow:0 8px 30px #0006}#pop .q{line-height:2}button.miss{color:var(--bad);font-family:QF,serif;font-size:var(--fs,28px)}
 *{touch-action:pan-x pan-y}html{-webkit-text-size-adjust:100%}
 .maybe{color:#d9801f}
+.miss.near{color:#d9801f}
