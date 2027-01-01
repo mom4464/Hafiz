@@ -71,40 +71,60 @@ async function capture(onData){const ctx=context();try{if(navigator.audioSession
  return()=>{node.port.onmessage=null;src.disconnect();node.disconnect();stream.getTracks().forEach(t=>t.stop());try{if(navigator.audioSession)navigator.audioSession.type='auto'}catch{}}}
 function dropBoth(){if(both){both.off();both=null}}
 const bareL=x=>x.replace(/[\u064E-\u0650]/g,'').replace(/(.)\1+/g,'$1');
+// orange = only the first engine says wrong; the model then turns it red or normal
+function paint(c){c.x.els.forEach(e=>{if(e.classList.contains('f'))return;const v=e.dataset.v,m=e.dataset.m;
+ const now=m==='miss'||(m==='bad'&&v==='miss')?'miss':m==='ok'||v==='ok'?'ok':v==='miss'?'maybe':'';
+ e.classList.remove('ok','miss','maybe');if(now)e.classList.add(now);
+ if(now==='miss')e.dataset.why=(e.dataset.slip||e.dataset.s||why(''))+(!e.dataset.slip&&e.dataset.hr?tx(' | النموذج سمع: ',' | model heard: ')+e.dataset.hr:'')})}
+async function analyze(c,final){const blob=c.mr&&new Blob(c.chunks,{type:c.mr.mimeType});if(!blob?.size){if(final)throw new Error(tx('لم يصل صوت إلى النموذج','No audio reached the model'));return}
+ await load();const a=await context().decodeAudioData(await blob.arrayBuffer()),pcm=a.getChannelData(0);
+ let peak=0;for(let i=0;i<pcm.length;i+=16)peak=Math.max(peak,Math.abs(pcm[i]));
+ if(peak<.005){if(final)throw new Error(tx('لم يصل صوت إلى النموذج','No audio reached the model'));return}
+ const els=c.x.els,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),t1=Date.now(),heard=await hear(pcm,a.sampleRate);
+ judge(words,P[c.x.s],heard);note(`${final?'final':'live'} check: ${(pcm.length/a.sampleRate).toFixed(1)}s audio in ${((Date.now()-t1)/1000).toFixed(1)}s`);
+ if(ses!==c.x||!els[0].isConnected)return;
+ const info=judge.info;let reach=-1;info.hr.forEach((h,k)=>{if(h)reach=k});
+ const log=[],bad=[];c.heard=heard;
+ els.forEach((e,k)=>{const ex=info.ex[k],hr=info.hr[k];delete e.dataset.m;delete e.dataset.slip;delete e.dataset.hr;
+  if(!hr||(!final&&k>reach-2))return; // the newest words may still be half spoken
+  e.dataset.hr=hr;
+  const slip=vowelSlip(ex,hr,words[k+1]?.aya!==words[k].aya),good=bareL(hr)===bareL(ex)||(info.err[k]||0)<1||(ex.length>=4&&info.err[k]<=1);
+  let m=slip?'miss':good?'ok':'bad';
+  if(m!=='ok'){bad[k]=m;if(!final&&c.prev[k]!==m)return} // red needs two checks in a row
+  e.dataset.m=m;
+  if(slip){e.dataset.slip=tx('خطأ حركة. المتوقع: ','Vowel mistake. Expected: ')+ex+tx('، وسمعت: ',', heard: ')+hr;log.push(`vowel ${e.dataset.p} ${e.textContent} | expected ${ex} | heard ${hr}`)}
+  else if(e.dataset.v==='miss')log.push(`${m==='ok'?'rescued':'both wrong'} ${e.dataset.p} ${e.textContent} | ${hr}`)});
+ c.prev=bad;c.log=log;paint(c);
+ els.forEach((e,k)=>{if(e.classList.contains('miss')&&!c.told.has(k)){c.told.add(k);c.loud=true}});
+ if(c.loud){c.loud=false;oldBeep()}}
+const oldBeep=beep;beep=function(){if(!both)oldBeep()}; // in combined mode only a confirmed mistake beeps
+const oldFinish=finish;finish=function(){ses?.els.forEach(e=>{if(e.classList.contains('maybe'))e.classList.replace('maybe','miss')});oldFinish()};
+const load0=load;let loading;load=()=>loading||=load0().catch(e=>{loading=null;throw e});
 async function combined(){
 if(both&&!rec)dropBoth();
 if(both){const c=both,r=rec;both=null;rec=null;r.onresult=null;r.stop();clearInterval(c.timer);button(false);
- say(tx('جارٍ فحص الحركات…','Checking vowels…'));await new Promise(ok=>setTimeout(ok,50));
- try{let pcm=new Float32Array(0),rate=16000;
- if(c.mr){if(c.mr.state!=='inactive')c.mr.stop();await c.done;const blob=c.blob();note(`stop: ${blob.size} bytes ${blob.type}`);c.off();
-  if(blob.size){const a=await context().decodeAudioData(await blob.arrayBuffer());pcm=a.getChannelData(0);rate=a.sampleRate}}else c.off();
- let peak=0;for(let i=0;i<pcm.length;i+=16)peak=Math.max(peak,Math.abs(pcm[i]));note(`${(pcm.length/rate).toFixed(1)}s audio, peak ${peak.toFixed(3)}`);
- if(peak<.005)throw new Error(tx('لم يصل صوت إلى النموذج','No audio reached the model'));
- await load();note('model ready');
- const words=c.x.els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),heard=await hear(pcm,rate);judge(words,P[c.x.s],heard);note('analysis done');
- if(ses!==c.x||!c.x.els[0].isConnected){note('screen changed, result dropped');return dump()}
- const info=judge.info,log=[];c.x.els.forEach((e,k)=>{if(e.classList.contains('f'))return;const ex=info.ex[k],hr=info.hr[k];
-  // a word is wrong only if both engines disagree with the text
-  if(!e.classList.contains('ok')&&hr&&(bareL(hr)===bareL(ex)||(info.err[k]||0)<1||(ex.length>=4&&info.err[k]<=1))){e.classList.remove('miss');e.classList.add('ok');log.push(`rescued ${e.dataset.p} ${e.textContent} | ${hr}`)}
-  if(e.classList.contains('ok')&&vowelSlip(ex,hr,words[k+1]?.aya!==words[k].aya)){e.classList.replace('ok','miss');e.dataset.why=tx('خطأ حركة. المتوقع: ','Vowel mistake. Expected: ')+ex+tx('، وسمعت: ',', heard: ')+hr;log.push(`vowel ${e.dataset.p} ${e.textContent} | expected ${ex} | heard ${hr}`)}
-  else if(e.classList.contains('miss')){if(hr)e.dataset.why+=tx(' | النموذج سمع: ',' | model heard: ')+hr;log.push(`both wrong ${e.dataset.p} ${e.textContent} | model ${hr}`)}});
- if(c.x.els.some(e=>e.classList.contains('miss')))beep();finish();say('');
- localStorage.setItem('dbg',localStorage.getItem('dbg')+['','combined mode, model heard:',heard,...log].join('\n'))}
+ say(tx('جارٍ التأكيد الأخير…','Final check…'));
+ try{c.stopping=true;if(c.mr){if(c.mr.state!=='inactive')c.mr.stop();await c.done;note(`stop: ${c.bytes} bytes ${c.mr.mimeType}`)}c.off();await c.busy;
+ await analyze(c,true);finish();say('');if(c.log)localStorage.setItem('dbg',localStorage.getItem('dbg')+['','combined mode, model heard:',c.heard,...c.log].join('\n'))}
  catch(e){note('error: '+e.message);finish();say('Error: '+e.message)}
  return dump()}
 context(); // must happen inside the tap
 stopAll();trace=[];t0=Date.now();note('start (recorder)');oldRecite();if(!rec){note('recognition did not start');return dump()}
-const chunks=[],c=both={x:ses,bytes:0,off(){this.dead=true;clearInterval(this.timer);if(this.mr&&this.mr.state!=='inactive')this.mr.stop();this.stream?.getTracks().forEach(t=>t.stop())}};
+const chunks=[],c=both={x:ses,chunks,prev:[],told:new Set(),bytes:0,off(){this.dead=true;clearInterval(this.timer);if(this.mr&&this.mr.state!=='inactive')this.mr.stop();this.stream?.getTracks().forEach(t=>t.stop())}};
 rec.addEventListener?.('error',e=>{note('recognition error: '+e.error);if(e.error!=='no-speech'){if(both===c)dropBoth();setTimeout(dump)}});
+const safari=rec.onresult;rec.onresult=ev=>{const els=c.x.els;
+ els.forEach(e=>{e.classList.remove('ok','miss','maybe');if(e.dataset.v)e.classList.add(e.dataset.v)});safari(ev);
+ els.forEach(e=>{const v=e.classList.contains('miss')?'miss':e.classList.contains('ok')?'ok':'';if(v)e.dataset.v=v;else delete e.dataset.v;if(v==='miss')e.dataset.s=e.dataset.why});paint(c)};
 load().then(()=>note('model loaded'),e=>note('model failed: '+e.message));
 try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
  if(c.dead)return stream.getTracks().forEach(t=>t.stop());
  c.stream=stream;const tr=stream.getAudioTracks?.()[0];note(`microphone open, muted ${tr?.muted}, ${tr?.readyState}`);
  c.mr=new MediaRecorder(stream);c.mr.ondataavailable=e=>{if(e.data.size){if(!c.bytes)note('first audio');chunks.push(e.data);c.bytes+=e.data.size}};
  c.done=new Promise(ok=>c.mr.onstop=ok);c.mr.start(1000);const began=Date.now();
- c.blob=()=>new Blob(chunks,{type:c.mr.mimeType});
  c.timer=setInterval(()=>say(c.bytes?`● ${tx('تسجيل النموذج','Model recording')} ${Math.round((Date.now()-began)/1000)}s`:tx('⚠️ لا يصل صوت إلى النموذج','⚠️ No audio reaching the model')),1000)}
-catch(e){note('microphone failed: '+e.message);say(tx('تعذر تسجيل الصوت لفحص الحركات','Could not record for the vowel check'))}}
+catch(e){note('microphone failed: '+e.message);return say(tx('تعذر تسجيل الصوت لفحص الحركات','Could not record for the vowel check'))}
+let failed=false;while(!c.dead&&!c.stopping){await new Promise(ok=>setTimeout(ok,2500));if(c.dead||c.stopping)break;
+ c.busy=analyze(c,false).catch(e=>{if(!failed){failed=true;note('live check failed: '+e.message)}});await c.busy}}
 const useOld=()=>localStorage.getItem('oldrec')==='1';
 const TAP="registerProcessor('tap',class extends AudioWorkletProcessor{process(i){if(i[0][0])this.port.postMessage(i[0][0].slice());return true}})";
 const button=on=>{const b=document.querySelector('#mic');if(b){b.textContent=on?t('stop'):tx('🎙 تسميع','🎙 Recite');b.classList.toggle('on',on)}};
