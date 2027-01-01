@@ -21,10 +21,29 @@ if(!P){const r=await fetch('phonetic.json');if(!r.ok)throw Error('phonetic.json'
 if(!model){ort.env.wasm.wasmPaths=ORT;ort.env.wasm.numThreads=1;
 tokens=(await(await cached(HF+'tokens.txt')).text()).trim().split('\n').map(l=>l.split(' ')[0]);
 model=await ort.InferenceSession.create(await(await cached(HF+'nur-listen-tiny-stretch-v2.int8.onnx')).arrayBuffer())}}
-async function hear(pcm,rate){
+// HisnLabs tajweed-v2 (Apache-2.0): same phonetic alphabet, Whisper log-mel input
+const HT='ءبتثجحخدذرزسشصضطظعغفقكلمنهوياۦۥَُِ۪ـٲڇں۾ؙۜ';
+const HL='https://huggingface.co/';
+const h2m=h=>h<1000?h*3/200:15+Math.log(h/1000)/(Math.log(6.4)/27),m2h=m=>m<15?m*200/3:1000*Math.exp((m-15)*Math.log(6.4)/27);
+const pts=Array.from({length:82},(_,i)=>m2h(h2m(8000)*i/81));
+const MF=Array.from({length:80},(_,m)=>{const r=[],[a,b,c]=pts.slice(m,m+3);for(let k=0;k<201;k++){const f=k*40,w=Math.max(0,Math.min((f-a)/(b-a),(c-f)/(c-b)));if(w)r.push([k,w*2/(c-a)])}return r});
+const CS=Float64Array.from({length:400},(_,i)=>Math.cos(2*Math.PI*i/400)),SN=Float64Array.from({length:400},(_,i)=>Math.sin(2*Math.PI*i/400));
+function logmel(pcm){const N=pcm.length,n=Math.min(3000,Math.floor(N/160/2)*2),X=new Float32Array(80*n),P2=new Float64Array(201),f=new Float64Array(400);let top=-1e9;
+for(let t=0;t<n;t++){for(let i=0;i<400;i++){let j=t*160-200+i;if(j<0)j=-j;if(j>=N)j=2*N-2-j;f[i]=pcm[j]*(.5-.5*CS[i])}
+for(let k=0;k<201;k++){let re=0,im=0;for(let i=0,q=0;i<400;i++){re+=f[i]*CS[q];im+=f[i]*SN[q];q+=k;if(q>=400)q-=400}P2[k]=re*re+im*im}
+for(let m=0;m<80;m++){let e=0;for(const[k,w]of MF[m])e+=w*P2[k];const v=Math.log10(Math.max(e,1e-10));X[m*n+t]=v;if(v>top)top=v}}
+for(let i=0;i<X.length;i++)X[i]=(Math.max(X[i],top-8)+4)/4;return{X,n}}
+let hisn,hisnLoading;
+const loadHisn=()=>hisnLoading||=(async()=>{for(const u of['Hisnlabs/tajweed-v2/resolve/main/onnx/model-int8.onnx','quran-program/practice-listener-models/resolve/main/tajweed-v2/model-int8-matmul.onnx']){
+try{hisn=await ort.InferenceSession.create(await(await cached(HL+u)).arrayBuffer());return}catch(e){note('hisn: '+e.message)}}throw Error('HisnLabs model failed')})().catch(e=>{hisnLoading=null;throw e});
+const engine=()=>localStorage.getItem('engine')||'agree';
+const engines=()=>engine()==='agree'?['nur','hisn']:[engine()];
+async function hear(pcm,rate,eng='nur'){
 const off=new OfflineAudioContext(1,Math.ceil((pcm.length/rate+1.2)*16000),16000),buf=off.createBuffer(1,pcm.length,rate),s=off.createBufferSource();buf.getChannelData(0).set(pcm);s.buffer=buf;s.connect(off.destination);s.start(.6); // silence helps the first word
-const y=(await model.run({x:fbank((await off.startRendering()).getChannelData(0))})).log_probs.data;let prev=0,text='';
-for(let r=0;r<y.length;r+=43){let b=0;for(let k=1;k<43;k++)if(y[r+k]>y[r+b])b=k;if(b&&b!==prev)text+=tokens[b];prev=b}return text}
+const au=(await off.startRendering()).getChannelData(0);let y;
+if(eng==='hisn'){await loadHisn();const{X,n}=logmel(au),o=await hisn.run({mel:new ort.Tensor('float32',X,[1,80,n]),riwaya:new ort.Tensor('int64',BigInt64Array.of(0n),[1])});y=o[hisn.outputNames[0]].data}
+else y=(await model.run({x:fbank(au)})).log_probs.data;let prev=0,text='';
+for(let r=0;r<y.length;r+=43){let b=0;for(let k=1;k<43;k++)if(y[r+k]>y[r+b])b=k;if(b&&b!==prev)text+=eng==='hisn'?HT[b-1]:tokens[b];prev=b}return text}
 const strict=()=>localStorage.getItem('strict')==='1';
 const clean=s=>s.replace(/[\s\u0640ڇؙ۪ۜٲ]/g,'').replace(strict()?/([اۦۥوين۾ںم])\1+/g:/(.)\1+/g,'$1').replace(/ں/g,'ن').replace(/۾/g,'م');
 // alignment; returns [i,j] pairs (-1 = gap). free: score-based, extra heard text and unread end of a are ignored
@@ -73,8 +92,8 @@ function dropBoth(){if(both){both.off();both=null}}
 const bareL=x=>x.replace(/[\u064E-\u0650]/g,'').replace(/(.)\1+/g,'$1');
 // long recitations: finished stretches are read once and kept, only the last few seconds are read again
 function quietest(p,from,to,rate){const w=Math.round(rate*.2);let best=to,low=Infinity;for(let i=from;i+w<=to;i+=w){let e=0;for(let j=i;j<i+w;j+=8)e+=p[j]*p[j];if(e<low){low=e;best=i+(w>>1)}}return best}
-async function longHear(st,pcm,rate){while(pcm.length-st.done>14*rate){const cut=quietest(pcm,st.done+8*rate,st.done+13*rate,rate);st.text+=await hear(pcm.subarray(st.done,cut),rate);st.done=cut;await new Promise(ok=>setTimeout(ok,30))}
- const tail=pcm.subarray(st.done);return st.text+(tail.length>rate*.3?await hear(tail,rate):'')}
+async function longHear(st,pcm,rate,eng){while(pcm.length-st.done>14*rate){const cut=quietest(pcm,st.done+8*rate,st.done+13*rate,rate);st.text+=await hear(pcm.subarray(st.done,cut),rate,eng);st.done=cut;await new Promise(ok=>setTimeout(ok,30))}
+ const tail=pcm.subarray(st.done);return st.text+(tail.length>rate*.3?await hear(tail,rate,eng):'')}
 // orange = only the first engine says wrong; the model then turns it red or normal
 function paint(c){c.x.els.forEach(e=>{if(e.classList.contains('f'))return;const v=e.dataset.v,m=e.dataset.m;
  const now=m==='miss'||(m==='bad'&&v==='miss')?'miss':m==='ok'||v==='ok'?'ok':v==='miss'?'maybe':'';
@@ -144,27 +163,29 @@ let stop=null,opened=false;const rec2={stopped:false,dead:false,close(){this.dea
 try{cur2=rec2;const parts=[];let len=0;
 stop=await capture(d=>{if(!rec2.stopped){parts.push(d);len+=d.length}});opened=true;
 if(rec2.dead)return rec2.off();
-hide=true;render();const els=[...document.querySelectorAll('.w')],sura=cur,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),told=new Set(),flags=[];let prev=[];const long={done:0,text:''};
+hide=true;render();const els=[...document.querySelectorAll('.w')],sura=cur,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),told=new Set(),flags=[];let prev=[];const long={nur:{done:0,text:''},hisn:{done:0,text:''}};
 els.forEach(e=>e.classList.remove('ok','miss','show','f'));button(true);
-say(tx('جارٍ تجهيز النموذج… ','Preparing the model… '));await load();
+say(tx('جارٍ تجهيز النموذج… ','Preparing the model… '));await load();if(engines().includes('hisn'))await loadHisn();
 if(!rec2.dead&&!rec2.stopped)say(tx('اقرأ الآن، تظهر الكلمات أثناء قراءتك','Recite now, words appear as you go'));
 let done=0;
 while(!rec2.dead){
 const last=rec2.stopped;if(last)rec2.off();
 if(len-done>ctx.sampleRate*(last?0:1)){done=len;const pcm=new Float32Array(len);let p=0;for(const c of parts){pcm.set(c,p);p+=c.length}
-const heard=await longHear(long,pcm,ctx.sampleRate),res=judge(words,P[sura],heard),info=judge.info;
+const runs=[];for(const g of engines()){const h=await longHear(long[g],pcm,ctx.sampleRate,g);runs.push({g,h,res:judge(words,P[sura],h),info:judge.info})}
+const info={ex:[],hr:[],err:{}},res=words.map((w,k)=>{const p=runs.find(r=>r.res[k]==='ok')||runs.at(-1);info.ex[k]=p.info.ex[k];info.hr[k]=p.info.hr[k];info.err[k]=p.info.err[k];return runs.some(r=>r.res[k]==='ok')?'ok':runs.every(r=>r.res[k]==='miss')?'miss':''}),heard=runs.map(r=>r.g+': '+r.h).join('\n');
 if(rec2.dead||!els[0]?.isConnected)break;
 let reach=-1;res.forEach((r,k)=>{if(r)reach=k});
 let fresh=false,shown=-1;els.forEach((e,k)=>{if(e.classList.contains('f'))return;
 const r=res[k]==='miss'&&!last&&(k>reach-2||prev[k]!=='miss')?'':res[k]; // wait for two passes before flagging
 e.classList.remove('ok','miss');if(r==='miss')e.dataset.why=info.hr[k]?tx('سمعت: ','Heard: ')+info.hr[k]+tx('، المتوقع: ',', expected: ')+info.ex[k]:why('');if(r){e.classList.add(r);shown=k}if(r==='miss')e.dataset.sim=!info.hr[k]?0:bareL(info.hr[k])===bareL(info.ex[k])?'v':alike(bareL(info.ex[k]),bareL(info.hr[k]));soften([e]);if(r==='miss'&&!e.classList.contains('near')&&!told.has(k)){told.add(k);fresh=true;flags.push(`${e.dataset.p} ${e.textContent} | heard then: ${info.hr[k]}`)}});prev=res;
-report(`nur ${strict()?'strict':'normal'}${last?' final':''}`,sura,['heard:',heard,'reference:',...[...new Set(words.map(w=>w.aya))].map(a=>`${a}: ${P[sura][a]}`),'words (ayah:word | original | expected | heard | errors | verdict):',...els.map((e,k)=>`${e.dataset.p} | ${e.textContent} | ${info.ex[k]} | ${info.hr[k]} | ${(info.err[k]||0).toFixed(1)} | ${verdict(e)}`),'flagged while reciting:',...flags]);
+report(`${engine()} ${strict()?'strict':'normal'}${last?' final':''}`,sura,['heard:',heard,'reference:',...[...new Set(words.map(w=>w.aya))].map(a=>`${a}: ${P[sura][a]}`),'words (ayah:word | original | expected | heard | errors | verdict):',...els.map((e,k)=>`${e.dataset.p} | ${e.textContent} | ${info.ex[k]} | ${info.hr[k]} | ${(info.err[k]||0).toFixed(1)} | ${verdict(e)}`),'flagged while reciting:',...flags]);
 if(fresh)beep();if(shown>=0){ses={s:sura,els};els[shown].scrollIntoView({block:'center'})}}
 if(last){finish();say('');break}
 await new Promise(ok=>setTimeout(ok,700))}
 rec2.off()}
 catch(e){rec2.off();if(cur2===rec2)cur2=null;button(false);say(opened?'Error: '+e.message:t('nomic'))}};
 render=function(){oldRender();const m=document.querySelector('#msg');if(!m||!document.querySelector('#mic'))return;
+const sel=document.createElement('select');sel.innerHTML=[['agree',tx('النموذجان معاً (أقل أخطاء ظالمة)','Both models (fewer false alarms)')],['hisn','HisnLabs'],['nur','Nur']].map(([v,n])=>`<option value="${v}">${n}</option>`).join('');sel.value=engine();sel.onchange=()=>{stopAll();localStorage.setItem('engine',sel.value)};m.before(sel);
 const l=document.createElement('label');l.innerHTML='<input type="checkbox"> '+tx('استخدم التعرف القديم (Safari)','Use old recognition (Safari)');
 const c=l.firstChild;c.checked=useOld();c.onchange=()=>{stopAll();localStorage.setItem('oldrec',c.checked?'1':'0')};m.before(l);
 const x=document.createElement('label');x.innerHTML='<input type="checkbox"> '+tx('تدقيق صارم للحركات','Strict vowel check');x.style.display='block';
