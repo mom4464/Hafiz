@@ -1,4 +1,4 @@
-const C='hifz-v17',F=['./','index.html','style.css','app.js','nur.js','quran.woff2','quran.json','manifest.json','icon-180.png','icon-512.png','apple-touch-icon.png'];
+const C='hifz-v18',F=['./','index.html','style.css','app.js','nur.js','quran.woff2','quran.json','manifest.json','icon-180.png','icon-512.png','apple-touch-icon.png'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(F)))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!=='hifz-data').map(x=>caches.delete(x)))).then(()=>clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);

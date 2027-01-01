@@ -64,9 +64,15 @@ for(let j=ref.length-2;j>=0;j--)if(id[j]<0&&ref[j]===ref[j+1])id[j]=id[j+1];
 let last=words.findIndex(w=>w.aya===keys[0]);for(let j=0;j<ref.length;j++){if(id[j]<0||words[id[j]].aya!==aya[j])id[j]=words[last].aya===aya[j]?last:words.findIndex(w=>w.aya===aya[j]);last=id[j]}
 const h=[...clean(heard)],err={},add=(k,c)=>err[k]=(err[k]||0)+(/[\u064E-\u0650]/.test(c)&&!strict()?.4:1);let reach=-1;
 const ex=words.map(()=>''),hr=words.map(()=>'');
-for(const[i,j]of align(ref,h,1,true)){if(i>=0){if(j>=0){ex[id[i]]+=ref[i];hr[id[i]]+=h[j]}else ex[id[i]]+=ref[i]}else if(j>=0&&id[0]!==undefined)hr[id[0]]+=h[j];
+const pairs=align(ref,h,1,true),times={};pairs.forEach(([i,j])=>{if(i>=0&&j>=0)times[i]=(times[i]||0)+1});const seen={},V=/[\u064E-\u0650]/;
+// حرفان متماثلان بين كلمتين (فيهِ هُدى) قد يدمجهما النموذج
+const twin=i=>{const c=V.test(ref[i])?i-1:i;let n=c+1;while(n<ref.length&&V.test(ref[n]))n++;return ref[c]===ref[n]&&id[c]!==id[n]};
+for(const[i,j]of pairs){
+// نص زائد طويل يعني أن القارئ أعاد المقطع، فلا يُحسب خطأ
+if(i>=0&&j>=0){if(seen[i]&&times[i]>3)continue;seen[i]=1}
+if(i>=0){if(j>=0){ex[id[i]]+=ref[i];hr[id[i]]+=h[j]}else ex[id[i]]+=ref[i]}else if(j>=0&&id[0]!==undefined)hr[id[0]]+=h[j];
 if(i>=0&&j>=0){reach=Math.max(reach,id[i]);if(ref[i]!==h[j])add(id[i],ref[i])}
-else if(j<0){const wasl=i>0&&(aya[i]!==aya[i-1]&&ref[i]==='ء'||i>1&&aya[i-1]!==aya[i-2]&&ref[i-1]==='ء');if(!wasl)add(id[i],ref[i])}
+else if(j<0){const wasl=i>0&&(aya[i]!==aya[i-1]&&ref[i]==='ء'||i>1&&aya[i-1]!==aya[i-2]&&ref[i-1]==='ء');if(!wasl&&!twin(i))add(id[i],ref[i])}
 else if(i>=0&&i+1<ref.length&&aya[i]===aya[i+1])add(id[i],h[j])}
 judge.info={ex,hr,err};
 return words.map((w,n)=>n>reach?'':err[n]>=1?'miss':'ok')}
