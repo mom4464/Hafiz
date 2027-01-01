@@ -73,12 +73,15 @@ function dropBoth(){if(both){both.off();both=null}}
 const bareL=x=>x.replace(/[\u064E-\u0650]/g,'').replace(/(.)\1+/g,'$1');
 async function combined(){
 if(both&&!rec)dropBoth();
-if(both){const c=both,r=rec;both=null;rec=null;r.onresult=null;r.stop();c.off();button(false);
- const secs=c.len/c.rate;note(`stop: ${secs.toFixed(1)}s audio, peak ${c.peak.toFixed(3)}, context ${micCtx.state}`);
+if(both){const c=both,r=rec;both=null;rec=null;r.onresult=null;r.stop();clearInterval(c.timer);button(false);
  say(tx('جارٍ فحص الحركات…','Checking vowels…'));await new Promise(ok=>setTimeout(ok,50));
- try{if(!c.len)throw new Error(tx('لم يصل صوت إلى النموذج','No audio reached the model'));
- await load();note('model ready');const pcm=new Float32Array(c.len);let p=0;for(const q of c.parts){pcm.set(q,p);p+=q.length}
- const words=c.x.els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),heard=await hear(pcm,c.rate);judge(words,P[c.x.s],heard);note('analysis done');
+ try{let pcm=new Float32Array(0),rate=16000;
+ if(c.mr){if(c.mr.state!=='inactive')c.mr.stop();await c.done;const blob=c.blob();note(`stop: ${blob.size} bytes ${blob.type}`);c.off();
+  if(blob.size){const a=await context().decodeAudioData(await blob.arrayBuffer());pcm=a.getChannelData(0);rate=a.sampleRate}}else c.off();
+ let peak=0;for(let i=0;i<pcm.length;i+=16)peak=Math.max(peak,Math.abs(pcm[i]));note(`${(pcm.length/rate).toFixed(1)}s audio, peak ${peak.toFixed(3)}`);
+ if(peak<.005)throw new Error(tx('لم يصل صوت إلى النموذج','No audio reached the model'));
+ await load();note('model ready');
+ const words=c.x.els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),heard=await hear(pcm,rate);judge(words,P[c.x.s],heard);note('analysis done');
  if(ses!==c.x||!c.x.els[0].isConnected){note('screen changed, result dropped');return dump()}
  const info=judge.info,log=[];c.x.els.forEach((e,k)=>{if(e.classList.contains('f'))return;const ex=info.ex[k],hr=info.hr[k];
   // a word is wrong only if both engines disagree with the text
@@ -90,13 +93,17 @@ if(both){const c=both,r=rec;both=null;rec=null;r.onresult=null;r.stop();c.off();
  catch(e){note('error: '+e.message);finish();say('Error: '+e.message)}
  return dump()}
 context(); // must happen inside the tap
-stopAll();trace=[];t0=Date.now();note('start');oldRecite();if(!rec){note('recognition did not start');return dump()}
-const c=both={x:ses,parts:[],len:0,peak:0,rate:micCtx.sampleRate,off(){this.dead=true;clearInterval(this.timer);this.stop?.()}};
+stopAll();trace=[];t0=Date.now();note('start (recorder)');oldRecite();if(!rec){note('recognition did not start');return dump()}
+const chunks=[],c=both={x:ses,bytes:0,off(){this.dead=true;clearInterval(this.timer);if(this.mr&&this.mr.state!=='inactive')this.mr.stop();this.stream?.getTracks().forEach(t=>t.stop())}};
 rec.addEventListener?.('error',e=>{note('recognition error: '+e.error);if(e.error!=='no-speech'){if(both===c)dropBoth();setTimeout(dump)}});
 load().then(()=>note('model loaded'),e=>note('model failed: '+e.message));
-try{const stop=await capture(d=>{if(!c.len)note('first audio');c.parts.push(d);c.len+=d.length;for(let i=0;i<d.length;i+=16)c.peak=Math.max(c.peak,Math.abs(d[i]))});
- if(c.dead)return stop();c.stop=stop;note(`microphone open, context ${micCtx.state}, ${c.rate} Hz`);
- c.timer=setInterval(()=>say(c.len?`● ${tx('تسجيل النموذج','Model recording')} ${Math.round(c.len/c.rate)}s`:tx('⚠️ لا يصل صوت إلى النموذج','⚠️ No audio reaching the model')),1000)}
+try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ if(c.dead)return stream.getTracks().forEach(t=>t.stop());
+ c.stream=stream;const tr=stream.getAudioTracks?.()[0];note(`microphone open, muted ${tr?.muted}, ${tr?.readyState}`);
+ c.mr=new MediaRecorder(stream);c.mr.ondataavailable=e=>{if(e.data.size){if(!c.bytes)note('first audio');chunks.push(e.data);c.bytes+=e.data.size}};
+ c.done=new Promise(ok=>c.mr.onstop=ok);c.mr.start(1000);const began=Date.now();
+ c.blob=()=>new Blob(chunks,{type:c.mr.mimeType});
+ c.timer=setInterval(()=>say(c.bytes?`● ${tx('تسجيل النموذج','Model recording')} ${Math.round((Date.now()-began)/1000)}s`:tx('⚠️ لا يصل صوت إلى النموذج','⚠️ No audio reaching the model')),1000)}
 catch(e){note('microphone failed: '+e.message);say(tx('تعذر تسجيل الصوت لفحص الحركات','Could not record for the vowel check'))}}
 const useOld=()=>localStorage.getItem('oldrec')==='1';
 const TAP="registerProcessor('tap',class extends AudioWorkletProcessor{process(i){if(i[0][0])this.port.postMessage(i[0][0].slice());return true}})";
