@@ -36,7 +36,7 @@ for(let i=0;i<X.length;i++)X[i]=(Math.max(X[i],top-8)+4)/4;return{X,n}}
 let hisn,hisnLoading;
 const loadHisn=()=>hisnLoading||=(async()=>{for(const u of['Hisnlabs/tajweed-v2/resolve/main/onnx/model-int8.onnx','quran-program/practice-listener-models/resolve/main/tajweed-v2/model-int8-matmul.onnx']){
 try{hisn=await ort.InferenceSession.create(await(await cached(HL+u)).arrayBuffer());return}catch(e){note('hisn: '+e.message)}}throw Error('HisnLabs model failed')})().catch(e=>{hisnLoading=null;throw e});
-const engine=()=>localStorage.getItem('engine')||'agree';
+const engine=()=>localStorage.getItem('engine2')||'blend';
 const engines=()=>engine()==='agree'?['nur','hisn']:[engine()];
 async function hear(pcm,rate,eng='nur'){
 const off=new OfflineAudioContext(1,Math.ceil((pcm.length/rate+1.2)*16000),16000),buf=off.createBuffer(1,pcm.length,rate),s=off.createBufferSource();buf.getChannelData(0).set(pcm);s.buffer=buf;s.connect(off.destination);s.start(.6); // silence helps the first word
@@ -44,7 +44,7 @@ const au=(await off.startRendering()).getChannelData(0);let y;
 if(eng==='hisn'){await loadHisn();const{X,n}=logmel(au),o=await hisn.run({mel:new ort.Tensor('float32',X,[1,80,n]),riwaya:new ort.Tensor('int64',BigInt64Array.of(0n),[1])});y=o[hisn.outputNames[0]].data}
 else y=(await model.run({x:fbank(au)})).log_probs.data;let prev=0,text='';
 for(let r=0;r<y.length;r+=43){let b=0;for(let k=1;k<43;k++)if(y[r+k]>y[r+b])b=k;if(b&&b!==prev)text+=eng==='hisn'?HT[b-1]:tokens[b];prev=b}return text}
-const strict=()=>localStorage.getItem('strict')==='1';
+const strict=()=>level()===5;
 const clean=s=>s.replace(/[\s\u0640ڇؙ۪ۜٲ]/g,'').replace(strict()?/([اۦۥوين۾ںم])\1+/g:/(.)\1+/g,'$1').replace(/ں/g,'ن').replace(/۾/g,'م');
 // alignment; returns [i,j] pairs (-1 = gap). free: score-based, extra heard text and unread end of a are ignored
 function align(a,b,sub,free){const n=a.length,m=b.length,w=m+1,D0=new Int32Array((n+1)*w),hit=free?2:0,bad=free?-1:-sub,gap=-1;
@@ -82,7 +82,6 @@ stopAll=function(){drop();dropBoth();oldStop()};
 // same letters, same length, different vowel = a vowel mistake; anything else from the model is ignored
 function vowelSlip(exp,got,end){const c=x=>x.replace(/(.)\1+/g,'$1'),bare=x=>x.replace(/[\u064E-\u0650]/g,'');let a=c(exp),b=c(got);
 if(end){a=a.replace(/[\u064E-\u0650]$/,'');b=b.replace(/[\u064E-\u0650]$/,'')}return a!==b&&a.length===b.length&&bare(a)===bare(b)}
-const useBoth=()=>localStorage.getItem('both')==='1';
 let both=null,micCtx=null,trace=[],t0=0;
 const note=m=>trace.push(`+${((Date.now()-t0)/1000).toFixed(1)}s ${m}`);
 const dump=()=>localStorage.setItem('dbg',(localStorage.getItem('dbg')||'')+'\n\ntrace:\n'+trace.join('\n'));
@@ -110,7 +109,7 @@ async function analyze(c,final){const blob=c.mr&&new Blob(c.chunks,{type:c.mr.mi
  await load();const a=await new OfflineAudioContext(1,1,16000).decodeAudioData(await blob.arrayBuffer()),pcm=a.getChannelData(0);
  let peak=0;for(let i=0;i<pcm.length;i+=16)peak=Math.max(peak,Math.abs(pcm[i]));
  if(peak<.005){if(final)throw new Error(tx('لم يصل صوت إلى النموذج','No audio reached the model'));return}
- const els=c.x.els,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),t1=Date.now(),heard=await longHear(c.long,pcm,a.sampleRate);
+ const els=c.x.els,words=els.map(e=>({text:e.textContent,aya:+e.dataset.p.split(':')[0]})),t1=Date.now(),heard=await longHear(c.long,pcm,a.sampleRate,'hisn');
  judge(words,P[c.x.s],heard);note(`${final?'final':'live'} check: ${(pcm.length/a.sampleRate).toFixed(1)}s audio in ${((Date.now()-t1)/1000).toFixed(1)}s`);
  if(ses!==c.x||!els[0].isConnected)return;
  const info=judge.info;let reach=-1;info.hr.forEach((h,k)=>{if(h)reach=k});
@@ -118,7 +117,7 @@ async function analyze(c,final){const blob=c.mr&&new Blob(c.chunks,{type:c.mr.mi
  els.forEach((e,k)=>{const ex=info.ex[k],hr=info.hr[k];delete e.dataset.m;delete e.dataset.slip;delete e.dataset.hr;delete e.dataset.ms;
   if(!hr||(!final&&k>reach-2))return; // the newest words may still be half spoken
   e.dataset.hr=hr;e.dataset.ms=alike(bareL(ex),bareL(hr));
-  const slip=vowelSlip(ex,hr,words[k+1]?.aya!==words[k].aya),good=bareL(hr)===bareL(ex)||(info.err[k]||0)<1||(ex.length>=4&&info.err[k]<=1);
+  const slip=level()>2&&vowelSlip(ex,hr,words[k+1]?.aya!==words[k].aya),good=bareL(hr)===bareL(ex)||(info.err[k]||0)<1||(ex.length>=4&&info.err[k]<=1);
   let m=slip?'miss':good?'ok':'bad';
   if(m!=='ok'){bad[k]=m;if(!final&&c.prev[k]!==m)return} // red needs two checks in a row
   e.dataset.m=m;
@@ -156,12 +155,11 @@ try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
 catch(e){note('microphone failed: '+e.message);return say(tx('تعذر تسجيل الصوت لفحص الحركات','Could not record for the vowel check'))}
 let failed=false;while(!c.dead&&!c.stopping){await new Promise(ok=>setTimeout(ok,2500));if(c.dead||c.stopping)break;
  c.busy=analyze(c,false).catch(e=>{if(!failed){failed=true;note('live check failed: '+e.message)}});await c.busy}}
-const useOld=()=>localStorage.getItem('oldrec')==='1';
 const TAP="registerProcessor('tap',class extends AudioWorkletProcessor{process(i){if(i[0][0])this.port.postMessage(i[0][0].slice());return true}})";
 const button=on=>{const b=document.querySelector('#mic');if(b){b.textContent=on?t('stop'):tx('🎙 تسميع','🎙 Recite');b.classList.toggle('on',on)}};
 recite=async function(){
-if(useBoth())return combined();
-if(useOld())return oldRecite();
+if(both||engine()==='blend'&&!cur2)return combined();
+if(engine()==='old'&&!cur2)return oldRecite();
 if(cur2){const r=cur2;cur2=null;r.stopped=true;button(false);say(tx('جارٍ التحليل الأخير…','Final check…'));return}
 stopAll();
 const ctx=context();ac||=ctx;ac.resume();
@@ -190,15 +188,18 @@ if(last){finish();say('');break}
 await new Promise(ok=>setTimeout(ok,700))}
 rec2.off()}
 catch(e){rec2.off();if(cur2===rec2)cur2=null;button(false);say(opened?'Error: '+e.message:t('nomic'))}};
-render=function(){oldRender();const m=document.querySelector('#msg');if(!m||!document.querySelector('#mic'))return;
-const sel=document.createElement('select');sel.innerHTML=[['agree',tx('النموذجان معاً (أقل أخطاء ظالمة)','Both models (fewer false alarms)')],['hisn','HisnLabs'],['nur','Nur']].map(([v,n])=>`<option value="${v}">${n}</option>`).join('');sel.value=engine();sel.onchange=()=>{stopAll();localStorage.setItem('engine',sel.value)};m.before(sel);
-const l=document.createElement('label');l.innerHTML='<input type="checkbox"> '+tx('استخدم التعرف القديم (Safari)','Use old recognition (Safari)');
-const c=l.firstChild;c.checked=useOld();c.onchange=()=>{stopAll();localStorage.setItem('oldrec',c.checked?'1':'0')};m.before(l);
-const x=document.createElement('label');x.innerHTML='<input type="checkbox"> '+tx('تدقيق صارم للحركات','Strict vowel check');x.style.display='block';
-const cp=document.createElement('button');cp.textContent=tx('📋 انسخ سجل آخر تسميع','📋 Copy last recitation log');cp.onclick=async ev=>{ev.stopPropagation();const v=localStorage.getItem('dbg');if(!v)return say(tx('لا يوجد سجل بعد','No log yet'));
-try{await navigator.clipboard.writeText(v);say(tx('تم النسخ، الصقه في المحادثة','Copied, paste it in the chat'))}catch{const a=document.createElement('textarea');a.value=v;a.rows=10;a.style.width='100%';cp.after(a);a.select()}};m.before(cp);
-const y=x.firstChild;y.checked=strict();y.onchange=()=>localStorage.setItem('strict',y.checked?'1':'0');m.before(x);
-const z=document.createElement('label');z.innerHTML='<input type="checkbox"> '+tx('دمج الوضعين (تجريبي)','Combine both modes (experimental)');z.style.display='block';
-const w=z.firstChild;w.checked=useBoth();w.onchange=()=>{stopAll();localStorage.setItem('both',w.checked?'1':'0')};m.before(z)};
+render=function(){oldRender();if(tab!=='set')return;const m=document.querySelector('#m');
+const box=document.createElement('label');box.textContent=tx('طريقة التعرف','Recognition method');
+const sel=document.createElement('select');sel.innerHTML=[['blend',tx('مدمج: القديم مع HisnLabs (موصى به)','Blended: old + HisnLabs (recommended)')],['old',tx('القديم (Safari) بدون تجويد','Old (Safari), no tajweed')],['hisn','HisnLabs'],['nur','Nur'],['agree','Nur + HisnLabs']].map(([v,n])=>`<option value="${v}">${n}</option>`).join('');sel.value=engine();sel.onchange=()=>{stopAll();localStorage.setItem('engine2',sel.value)};box.append(sel);m.querySelector('h1').after(box);
+const h=document.createElement('h1');h.textContent=tx('سجلات آخر ثلاث تسميعات','Last three recitation logs');m.append(h);
+const logs=[localStorage.getItem('dbg'),...history3()].filter(Boolean).slice(0,3);if(!logs.length)h.after(tx('لا يوجد سجل بعد','No log yet'));
+logs.forEach((v,i)=>{const d=document.createElement('details'),s=document.createElement('summary'),b=document.createElement('button'),p=document.createElement('pre');
+s.textContent=`${i+1}. ${v.split('\n').find(x=>x.startsWith('Hafiz'))?.split('|').slice(1).join('|')||''}`;b.textContent=tx('📋 نسخ','📋 Copy');p.textContent=v;p.dir='ltr';
+b.onclick=async e=>{e.stopPropagation();try{await navigator.clipboard.writeText(v);b.textContent=tx('تم النسخ','Copied')}catch{getSelection().selectAllChildren(p)}};d.append(s,b,p);m.append(d)})};
+const history3=()=>{try{return JSON.parse(localStorage.getItem('dbgs'))||[]}catch{return[]}};
+const run=recite;recite=function(){if(!cur2&&!both&&!rec){const d=localStorage.getItem('dbg');if(d){try{localStorage.setItem('dbgs',JSON.stringify([d,...history3()].slice(0,2)));localStorage.removeItem('dbg')}catch{}}}return run()};
+const fin=finish;finish=function(){const x=ses;if(x&&engine()==='old'&&x.els.some(e=>e.matches('.ok,.miss')))report('old',x.s,x.els.map(e=>`${e.dataset.p} | ${e.textContent} | ${verdict(e)} | ${e.dataset.why||''}`));fin()};
+if(D.rep)rep=D.rep;
+H.ar.push('من الإعدادات اختر طريقة التعرف ومستوى الصرامة (الحركات تُفحص مع النماذج فقط). سجلات التسميع في أسفل الإعدادات.');H.en.push('In Settings choose the recognition method and strictness (vowels are checked by the models only). Recitation logs are at the bottom of Settings.');
 render();
 })();
