@@ -14,7 +14,7 @@ const t=k=>T[D.lang][k];
 const REC=[['Alafasy_128kbps','العفاسي'],['Husary_128kbps','الحصري'],['Minshawy_Murattal_128kbps','المنشاوي'],['Abdul_Basit_Murattal_192kbps','عبد الباسط'],['Abdurrahmaan_As-Sudais_192kbps','السديس'],['Saood_ash-Shuraym_128kbps','الشريم'],['MaherAlMuaiqly128kbps','ماهر المعيقلي'],['Ghamadi_40kbps','الغامدي'],['Yasser_Ad-Dussary_128kbps','ياسر الدوسري']];
 const SRC=[['arabic_moyassar','التفسير الميسر'],['arabic_mokhtasar','المختصر في التفسير'],['arabic_seraj','معاني الكلمات (السراج)'],['arabic_yaseer','بيان معاني القرآن'],['arabic_nafahat','النفحات المكية']];
 const opts=(l,v)=>l.map(([k,n])=>`<option value="${k}" ${k===v?'selected':''}>${n}</option>`).join('');
-const fix=x=>x.replace(/\u0657/g,'\u08F0').replace(/\u065E/g,'\u08F1').replace(/\u0656/g,'\u08F2');
+const fix=x=>x; // خط المجمع يرسم رموز النص كما هي
 let fs=+localStorage.getItem('fs')||28,idx=null;
 function size(v){fs=Math.min(60,Math.max(18,v));document.documentElement.style.setProperty('--fs',fs+'px');localStorage.setItem('fs',fs)}
 size(fs);
@@ -27,7 +27,7 @@ for(const n of['gesturestart','gesturechange'])document.addEventListener(n,e=>e.
 addEventListener('touchend',()=>pd=0);
 function go(k){const[x,a]=k.split(':').map(Number);stopAll();$('#ov')?.remove();tab='home';cur=x;from=a-a%10;to=Math.min(from+9,Q[x][1].length-1);render();$(`[data-a="${a}"]`).scrollIntoView({block:'center'})}
 function sheet(a){$('#ov')?.remove();if(a<from||a>to){stopAll();$('#ov')?.remove();from=a-a%10;to=Math.min(from+9,Q[cur][1].length-1);render()}const k=cur+':'+a,d=document.createElement('div');d.id='ov';d.dataset.k=k;
- d.innerHTML=`<div><div class="row"><button id="close">${t('close')}</button><button id="memo" data-k="${k}">${t(D.ayat[k]?'unmemo':'memo')}</button></div><div class="row"><button data-n="${a-1}" ${a?'':'disabled'}>${t('prev')}</button><button data-n="${a+1}" ${a<Q[cur][1].length-1?'':'disabled'}>${t('next')}</button></div><h1>${Q[cur][0]}، ${t('ay')} ${a+1}</h1><div class="q">${fix(Q[cur][1][a])}</div><select id="src">${opts(SRC,D.src)}</select><p id="tf" dir="rtl"></p></div>`;document.body.append(d);tafsir()}
+ d.innerHTML=`<div><div class="top"><div class="row compact"><button id="close">${t('close')}</button><button id="memo" data-k="${k}">${t(D.ayat[k]?'unmemo':'memo')}</button><button data-n="${a-1}" ${a?'':'disabled'}>${t('prev')}</button><button data-n="${a+1}" ${a<Q[cur][1].length-1?'':'disabled'}>${t('next')}</button></div></div><h1>${Q[cur][0]}، ${t('ay')} ${a+1}</h1><div class="q">${fix(Q[cur][1][a])}</div><select id="src">${opts(SRC,D.src)}</select><p id="tf" dir="rtl"></p></div>`;document.body.append(d);tafsir()}
 async function tafsir(){const o=$('#ov'),el=$('#tf'),src=$('#src').value,[x,a]=o.dataset.k.split(':').map(Number);el.textContent=t('wait');
  try{const r=await fetch(`https://quranenc.com/api/v1/translation/aya/${src}/${x+1}/${a+1}`);if(!r.ok)throw 0;const v=(await r.json()).result.translation;if($('#src')?.value===src&&o.isConnected)el.textContent=v}catch{el.textContent=t('off')}}
 async function meaning(el){const[a,j]=el.dataset.p.split(':').map(Number),w=el.textContent;$('#pop')?.remove();
@@ -53,7 +53,8 @@ function report(mode,s,body){localStorage.setItem('dbg',[`Hafiz debug | ${mode} 
 // how alike two words are, 0 to 1
 function alike(a,b){if(!a||!b)return 0;let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const q=[i];for(let j=1;j<=b.length;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=q}return 1-p[b.length]/Math.max(a.length,b.length)}
 const spell=w=>w.replace(/\u0670/g,'ا').replace(/[^\u0621-\u064A\u0671]/g,'').replace(/[أإآٱ]/g,'ا'); // keeps long alefs, so short words compare fairly
-const unsure=e=>e.dataset.sim==='v'?D.sens==='low':+(e.dataset.sim||0)>=({low:.5,high:2}[D.sens]||.7);
+const level=()=>+D.level||(localStorage.getItem('strict')==='1'?5:{low:2,high:4}[D.sens]||3);
+const unsure=e=>e.dataset.sim==='v'?level()<4:+(e.dataset.sim||0)>=[.35,.5,.7,2,2][level()-1];
 const soften=els=>els.forEach(e=>e.classList.toggle('near',e.classList.contains('miss')&&unsure(e)));
 const fine=e=>e.matches('.ok,.f')||e.dataset.done==='1';
 Object.assign(T.ar,{sens:'حساسية الأخطاء',slow:'متساهل',smid:'متوسط',shigh:'صارم',doubt:'كلمات غير مؤكدة (لم تُحسب بعد)',right:'✓ صحيحة',wrong:'✗ خطأ'});
@@ -114,12 +115,12 @@ const count=s=>Object.keys(D.ayat).filter(k=>k.startsWith(s+':')).length;
 function render(){document.documentElement.lang=D.lang;document.documentElement.dir=D.lang==='ar'?'rtl':'ltr';let h='';
  if(tab==='home'&&cur===null)h=`<h1>${t('home')}</h1><input id="find" placeholder="${t('find2')}"><div id="res"></div>`+Q.map((s,i)=>`<button class="s" data-s="${i}"><span>${i+1}. ${s[0]}</span><small>${count(i)}/${s[1].length} ${t('saved')}</small></button>`).join('');
  else if(tab==='home'){const n=Q[cur][1].length,o=v=>Q[cur][1].map((_,i)=>`<option value="${i}" ${i===v?'selected':''}>${i+1}</option>`).join('');
-  h=`<div class="row"><button id="back">${t('home')}</button><h1>${Q[cur][0]}</h1></div><div class="row"><label>${t('from')}<select id="from">${o(from)}</select></label><label>${t('to')}<select id="to">${o(to)}</select></label><label>${t('rep')}<select id="rep">${[1,3,5,10].map(x=>`<option ${x===rep?'selected':''}>${x}</option>`).join('')}</select></label></div><div class="row"><label>${t('reciter')}<select id="reciter">${opts(REC,D.reciter)}</select></label></div><small>${t('tip')}</small><p id="msg"></p><div class="q ${hide?'hide':''}">`;
+  h=`<div class="top"><div class="row compact"><button id="back" aria-label="${t('home')}">${D.lang==='ar'?'→':'←'}</button><h1>${Q[cur][0]}</h1><select id="from" aria-label="${t('from')}">${o(from)}</select><select id="to" aria-label="${t('to')}">${o(to)}</select></div><p id="msg"></p></div><div class="q ${hide?'hide':''}">`;
   for(let i=from;i<=Math.min(to,n-1);i++)h+=ayah(i);
   h+=`</div><div id="bar"><button id="hide" class="${hide?'on':''}">${t('hide')}</button><button id="play">${t('play')}</button><button id="mic">${t('mic')}</button></div>`}
  else if(tab==='rev'){const due=Object.entries(D.ayat).filter(([,v])=>v.due<=Date.now());h=`<h1>${t('rev')} (${due.length})</h1>`+(due.length?due.slice(0,20).map(([k])=>{const[s,a]=k.split(':').map(Number);return`<p><button data-go="${k}">${Q[s][0]} ${a+1} ↗</button></p><div class="q hide">${fix(Q[s][1][a]).split(' ').map(w=>`<span class="w">${w}</span>`).join(' ')}</div><div class="row"><button data-g="${k}">${t('good')}</button><button data-r="${k}">${t('again')}</button></div>`}).join(''):`<p>${t('none')}</p>`)}
  else if(tab==='stat')h=statPage();
- else if(tab==='set')h=`<h1>${t('set')}</h1><div class="row"><button data-l="ar">العربية</button><button data-l="en">English</button></div><div class="row"><button id="mute" class="${D.mute?'':'on'}">${t('alert')}</button></div><label>${t('sens')}<select id="sens">${[['low','slow'],['mid','smid'],['high','shigh']].map(([v,k])=>`<option value="${v}" ${(D.sens||'mid')===v?'selected':''}>${t(k)}</option>`).join('')}</select></label><div class="row"><button id="exp">${t('exp')}</button><label class="file">${t('imp')}<input type="file" id="imp" accept=".json"></label></div><label>${t('tok')}<input type="password" id="tok" value="${token.replace(/"/g,'')}"></label><div class="row"><button id="savetok">${t('save')}</button></div><p><small>${t('note')}</small></p><p id="msg">${msg}</p>`;
+ else if(tab==='set')h=`<h1>${t('set')}</h1><div class="row"><button data-l="ar">العربية</button><button data-l="en">English</button></div><div class="row"><button id="mute" class="${D.mute?'':'on'}">${t('alert')}</button></div><label>${t('sens')}<select id="level">${(D.lang==='ar'?['متساهل جداً','متساهل','متوسط','صارم','صارم جداً مع الحركات']:['Very lenient','Lenient','Medium','Strict','Very strict with vowels']).map((n,i)=>`<option value="${i+1}" ${level()===i+1?'selected':''}>${i+1}. ${n}</option>`).join('')}</select></label><label>${t('reciter')}<select id="reciter">${opts(REC,D.reciter)}</select></label><label>${t('rep')}<select id="rep">${[1,3,5,10].map(x=>`<option ${x===rep?'selected':''}>${x}</option>`).join('')}</select></label><div class="row"><button id="exp">${t('exp')}</button><label class="file">${t('imp')}<input type="file" id="imp" accept=".json"></label></div><label>${t('tok')}<input type="password" id="tok" value="${token.replace(/"/g,'')}"></label><div class="row"><button id="savetok">${t('save')}</button></div><p><small>${t('note')}</small></p><p id="msg">${msg}</p>`;
  else h=`<h1>${t('help')}</h1><ol>${H[D.lang].map(x=>`<li>${x}</li>`).join('')}</ol><small>Text: QuranEnc via quran-json (CC BY-SA 4.0). Audio: everyayah.com. Tafsir: quranenc.com</small>`;
  $('#m').innerHTML=h;setTimeout(save);$('#n').innerHTML=['home','rev','stat','set','help'].map(k=>`<button data-t="${k}" class="${k===tab?'on':''}">${t(k)}</button>`).join('')}
 let lt=0,lp=false,lx=0,ly=0;const unpress=()=>clearTimeout(lt);
@@ -147,8 +148,8 @@ document.onclick=e=>{if(lp){lp=false;return}
  else if(b.id==='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download='hifz-backup.json';a.click()}
  else if(b.id==='savetok'){token=$('#tok').value.trim();localStorage.setItem('tk',token);sync()}
  render()};
-document.onchange=async e=>{const x=e.target;if(x.id==='rep')return rep=+x.value;
- if(x.id==='sens'){D.sens=x.value;return changed()}
+document.onchange=async e=>{const x=e.target;if(x.id==='rep'){D.rep=rep=+x.value;return changed()}
+ if(x.id==='level'){D.level=+x.value;return changed()}
  if(x.id==='src'){D.src=x.value;changed();return tafsir()}
  if(x.id==='reciter'){D.reciter=x.value;stopAll();changed();return render()}
  if(x.id==='from'||x.id==='to'){stopAll();if(x.id==='from'){from=+x.value;to=Math.max(to,from)}else{to=+x.value;from=Math.min(from,to)}render()}
